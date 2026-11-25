@@ -202,9 +202,8 @@ namespace SolutionRunner.ToolWindows.Views
 
             try
             {
-                var (currentVersion, latestVersion) = await VersionChecker.GetCurrentAndLatestVersionAsync(cancellationToken);
-                var haveNewVersion = !currentVersion.Equals(latestVersion, StringComparison.OrdinalIgnoreCase);
-                if (haveNewVersion)
+                var (currentVersion, latestVersion) = await VersionChecker.CheckAsync(cancellationToken);
+                if (latestVersion != null)
                 {
                     await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
                     await Output.WriteLineAsync($"A new version of the extension is available, current version: {currentVersion}, new version: {latestVersion}, Please update to the latest version.");
@@ -218,7 +217,7 @@ namespace SolutionRunner.ToolWindows.Views
                     {
                         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
                         {
-                            FileName = "https://marketplace.visualstudio.com/items?itemName=YehudaK.SolutionRunner",
+                            FileName = $"https://marketplace.visualstudio.com/items?itemName={VersionChecker.MarketplaceItem}",
                             UseShellExecute = true
                         });
                     };

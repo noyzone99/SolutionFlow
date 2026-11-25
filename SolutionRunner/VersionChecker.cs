@@ -1,76 +1,52 @@
-﻿using Newtonsoft.Json.Linq;
-using SolutionRunner.ToolWindows.Views;
-using System.Linq;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System.Net.Http;
-using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml;
 
 namespace SolutionRunner
 {
-    public static class VersionChecker
+    internal static class VersionChecker
     {
-        public static string GetInstalledVersion()
-        {
-            var assembly = Assembly.GetExecutingAssembly();
-            var version = assembly.GetName().Version.ToString();
-            return version;
-        }
-
         private const string MarketplaceUrl = "https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery?api-version=7.2-preview.1";
+        internal const string MarketplaceItem = "YehudaK.SolutionRunner";
+        private static readonly HttpClient httpClient = new();
 
-        public static async Task<string> GetLatestVersionAsync(string publisherName, string extensionName,
-            CancellationToken cancellationToken)
+        internal static async Task<(Version Installed, Version Available)> CheckAsync(CancellationToken cancellationToken)
         {
-            using var httpClient = new HttpClient();
-            var requestContent = new
+            var manifest = new XmlDocument();
+            using (var stream = typeof(VersionChecker).Assembly.GetManifestResourceStream("SolutionRunner.VsixManifest"))
+                manifest.Load(stream);
+
+            var namespaces = new XmlNamespaceManager(manifest.NameTable);
+            namespaces.AddNamespace("vsix", manifest.DocumentElement.NamespaceURI);
+            var installed = Version.Parse(manifest.SelectSingleNode("/vsix:PackageManifest/vsix:Metadata/vsix:Identity/@Version", namespaces).Value);
+
+            var request = new
             {
                 filters = new[]
                 {
-                    new
-                    {
-                        criteria = new[]
-                        {
-                            new { filterType = 10, value = extensionName }
-                        }
-                    }
+                    new { criteria = new[] { new { filterType = 7, value = MarketplaceItem } } }
                 },
-                assetTypes = new string[0],
-                flags = 512 // Flag for including version info
+                assetTypes = Array.Empty<string>(),
+                flags = 1 | 32 | 512 // IncludeVersions, ExcludeNonValidated, IncludeLatestVersionOnly
             };
 
-            var content = new StringContent(Newtonsoft.Json.JsonConvert.SerializeObject(requestContent), Encoding.UTF8, "application/json");
+            using var content = new StringContent(JsonConvert.SerializeObject(request), Encoding.UTF8, "application/json");
+            using var response = await httpClient.PostAsync(MarketplaceUrl, content, cancellationToken);
+            response.EnsureSuccessStatusCode();
 
-            HttpResponseMessage response;
-            try
-            {
-                response = await httpClient.PostAsync(MarketplaceUrl, content, cancellationToken);
-                response.EnsureSuccessStatusCode();
-
-                var jsonResponse = await response.Content.ReadAsStringAsync();
-                var json = JObject.Parse(jsonResponse);
-                var latestVersion = json["results"]?[0]?["extensions"]?[0]?["versions"]?[0]?["version"]?.ToString();
-
-                return latestVersion ?? throw new Exception("Could not retrieve version information from the Visual Studio Marketplace.");
-
-            }
-            catch (HttpRequestException error)
-            {
-                await SolutionRunnerWindowControl.Output.WriteLineAsync($"Error querying the Visual Studio Marketplace API, Error: {error.Message} | StackTrace: {error.StackTrace}");
-                throw;
-            }
+            var json = JObject.Parse(await response.Content.ReadAsStringAsync());
+            var version = json.SelectToken("results[0].extensions[0].versions[0].version")?.Value<string>();
+            return (installed, Version.TryParse(version, out var latest) && IsNewer(installed, latest) ? latest : null);
         }
 
-        public static async Task<(string currentVersion, string latestVersion)> GetCurrentAndLatestVersionAsync(CancellationToken cancellationToken)
-        {
-            string currentVersion = GetInstalledVersion();
-            string currentVersionShort = string.Join(".", currentVersion.Split('.').Take(3));
+        internal static bool IsNewer(Version installed, Version latest) =>
+            WithRevision(latest) > WithRevision(installed);
 
-            string latestVersion = await GetLatestVersionAsync("YehudaK", "Solution Runner", cancellationToken);
-            string latestVersionShort = string.Join(".", latestVersion.Split('.').Take(3));
-
-            return (currentVersionShort, latestVersionShort);
-        }
+        private static Version WithRevision(Version version) =>
+            new(version.Major, version.Minor, Math.Max(0, version.Build), Math.Max(0, version.Revision));
     }
 }
