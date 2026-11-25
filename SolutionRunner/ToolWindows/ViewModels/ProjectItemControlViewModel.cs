@@ -156,7 +156,7 @@ namespace SolutionRunner.ToolWindows.ViewModels
 
                 if (dte.Debugger.CurrentMode != dbgDebugMode.dbgDesignMode)
                 {
-                    await GetDebugConfigurationAsync(cancellationToken);
+                    await RefreshProcessIdentityAsync(await GetActiveProjectConfigurationAsync(cancellationToken));
                     if (await Task.Run(() => projectProcesses.HasBuildOutput, cancellationToken))
                     {
                         await SolutionRunnerWindowControlViewModel.Output.WriteLineAsync($"Using the existing build for {ProjectItem.ProjectName} while debugging is active.");
@@ -179,23 +179,30 @@ namespace SolutionRunner.ToolWindows.ViewModels
             }
         }
 
-        private async Task<IVsDebuggableProjectCfg> GetDebugConfigurationAsync(CancellationToken cancellationToken)
+        private async Task<IVsProjectCfg> GetActiveProjectConfigurationAsync(CancellationToken cancellationToken)
         {
             var buildManager = await VS.GetRequiredServiceAsync<SVsSolutionBuildManager, IVsSolutionBuildManager>();
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
             ProjectItem.SolutionProject.GetItemInfo(out var hierarchy, out _, out _);
             var projectConfiguration = new IVsProjectCfg[1];
             ErrorHandler.ThrowOnFailure(buildManager.FindActiveProjectCfg(IntPtr.Zero, IntPtr.Zero, hierarchy, projectConfiguration));
-            await RefreshProcessIdentityAsync(projectConfiguration[0]);
-            var configuration = projectConfiguration[0] as IVsDebuggableProjectCfg;
-            if (configuration == null && projectConfiguration[0] is IVsProjectCfg2 provider)
+            return projectConfiguration[0];
+        }
+
+        private static T GetConfigurationInterface<T>(IVsProjectCfg configuration) where T : class
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (configuration is T direct)
+                return direct;
+
+            if (configuration is IVsProjectCfg2 provider)
             {
-                var interfaceId = typeof(IVsDebuggableProjectCfg).GUID;
+                var interfaceId = typeof(T).GUID;
                 if (ErrorHandler.Succeeded(provider.get_CfgType(ref interfaceId, out var pointer)) && pointer != IntPtr.Zero)
                 {
                     try
                     {
-                        configuration = (IVsDebuggableProjectCfg)Marshal.GetObjectForIUnknown(pointer);
+                        return Marshal.GetObjectForIUnknown(pointer) as T;
                     }
                     finally
                     {
@@ -204,7 +211,7 @@ namespace SolutionRunner.ToolWindows.ViewModels
                 }
             }
 
-            return configuration;
+            return null;
         }
 
         private async Task RefreshProcessIdentityAsync(IVsProjectCfg configuration)
@@ -242,7 +249,6 @@ namespace SolutionRunner.ToolWindows.ViewModels
             {
                 var project = ProjectItem.SolutionProject;
                 var projectPath = project.FullPath;
-                var configuration = await GetDebugConfigurationAsync(cancellationToken);
                 var folder = await project.GetAttributeAsync("AppDesignerFolder");
                 if (string.IsNullOrWhiteSpace(folder))
                 {
@@ -251,27 +257,18 @@ namespace SolutionRunner.ToolWindows.ViewModels
                 }
 
                 await TaskScheduler.Default;
+                cancellationToken.ThrowIfCancellationRequested();
                 var projectDirectory = Path.GetDirectoryName(projectPath);
                 var path = Path.Combine(projectDirectory, folder, "launchSettings.json");
                 if (!File.Exists(path))
                     path = Path.Combine(projectDirectory, "launchSettings.json");
 
-                if (File.Exists(path) && JObject.Parse(File.ReadAllText(path))["profiles"] is JObject settings
-                    && configuration is IVsProjectCfgDebugTargetSelection selector)
+                if (File.Exists(path) && JObject.Parse(File.ReadAllText(path)).GetValue("profiles", StringComparison.OrdinalIgnoreCase) is JObject settings)
                 {
-                    var service = await VS.GetServiceAsync<SVsDebugTargetSelectionService, IVsDebugTargetSelectionService>();
-                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
-                    if (service != null && selector.HasDebugTargets(service, out _))
-                    {
-                        var targets = selector.GetDebugTargetListOfType(launchProfileCommandGroup, launchProfileCommandId);
-                        var available = settings.Properties()
-                            .Where(p => p.Value is JObject definition && definition["commandName"]?.Type == JTokenType.String
-                                && !string.IsNullOrWhiteSpace((string)definition["commandName"])
-                                && FindProfileCaption(targets, p.Name) != null)
-                            .Select(p => new LaunchProfile(p.Name)).ToArray();
-                        if (available.Length != 0)
-                            profiles = [new LaunchProfile(null), .. available];
-                    }
+                    var configured = settings.Properties().Where(profile => profile.Value is JObject && !string.IsNullOrWhiteSpace(profile.Name))
+                        .Select(profile => new LaunchProfile(profile.Name)).ToArray();
+                    if (configured.Length > 0)
+                        profiles = [new LaunchProfile(null), .. configured];
                 }
             }
             catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or COMException)
@@ -281,6 +278,15 @@ namespace SolutionRunner.ToolWindows.ViewModels
 
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
             ProjectItem.SetLaunchProfiles(profiles);
+
+            try
+            {
+                await RefreshProcessIdentityAsync(await GetActiveProjectConfigurationAsync(cancellationToken));
+            }
+            catch (COMException error)
+            {
+                await SolutionRunnerWindowControlViewModel.Output.WriteLineAsync($"Could not resolve the active configuration for {ProjectItem.ProjectName}: {error.Message}");
+            }
         }
 
         private static string FindProfileCaption(Array targets, string name)
@@ -291,18 +297,25 @@ namespace SolutionRunner.ToolWindows.ViewModels
                 ?? captions?.FirstOrDefault(caption => caption == name);
         }
 
-        private static async Task SelectLaunchProfileAsync(IVsDebuggableProjectCfg configuration, string name, CancellationToken cancellationToken)
+        private static async Task SelectLaunchProfileAsync(IVsProjectCfg configuration, IVsDebuggableProjectCfg debugger, string name, CancellationToken cancellationToken)
         {
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
-            if (configuration is not IVsProjectCfgDebugTargetSelection selector)
+            var selector = debugger as IVsProjectCfgDebugTargetSelection ?? GetConfigurationInterface<IVsProjectCfgDebugTargetSelection>(configuration);
+            if (selector == null)
                 throw new InvalidOperationException($"Visual Studio cannot select launch profile '{name}' for this project.");
 
-            var caption = FindProfileCaption(selector.GetDebugTargetListOfType(launchProfileCommandGroup, launchProfileCommandId), name);
-            if (caption == null)
-                throw new InvalidOperationException($"Launch profile '{name}' is no longer available.");
-
-            selector.SetCurrentDebugTarget(launchProfileCommandGroup, launchProfileCommandId, caption);
             var elapsed = Stopwatch.StartNew();
+            var timeout = TimeSpan.FromSeconds(5);
+            string caption;
+            while ((caption = FindProfileCaption(selector.GetDebugTargetListOfType(launchProfileCommandGroup, launchProfileCommandId), name)) == null
+                && elapsed.Elapsed < timeout)
+                await Task.Delay(100, cancellationToken);
+
+            if (caption == null)
+                throw new InvalidOperationException($"Visual Studio did not expose launch profile '{name}' for this project.");
+
+            cancellationToken.ThrowIfCancellationRequested();
+            selector.SetCurrentDebugTarget(launchProfileCommandGroup, launchProfileCommandId, caption);
             do
             {
                 selector.GetCurrentDebugTarget(out var group, out var id, out var current);
@@ -310,7 +323,7 @@ namespace SolutionRunner.ToolWindows.ViewModels
                     return;
 
                 await Task.Delay(100, cancellationToken);
-            } while (elapsed.Elapsed < TimeSpan.FromSeconds(5));
+            } while (elapsed.Elapsed < timeout);
 
             throw new InvalidOperationException($"Visual Studio did not activate launch profile '{name}'.");
         }
@@ -330,13 +343,15 @@ namespace SolutionRunner.ToolWindows.ViewModels
 
         private async Task LaunchInVisualStudioAsync(bool debug, string profile, CancellationToken cancellationToken)
         {
-            var configuration = await GetDebugConfigurationAsync(cancellationToken);
+            var activeConfiguration = await GetActiveProjectConfigurationAsync(cancellationToken);
+            await RefreshProcessIdentityAsync(activeConfiguration);
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+            var configuration = GetConfigurationInterface<IVsDebuggableProjectCfg>(activeConfiguration);
             if (configuration == null)
                 throw new InvalidOperationException("The active project configuration does not support launching.");
 
             if (profile != null)
-                await SelectLaunchProfileAsync(configuration, profile, cancellationToken);
+                await SelectLaunchProfileAsync(activeConfiguration, configuration, profile, cancellationToken);
 
             // Launch the project's own target into the debugger without restarting the Visual Studio session.
             uint flags = (uint)__VSDBGLAUNCHFLAGS.DBGLAUNCH_Selected;
