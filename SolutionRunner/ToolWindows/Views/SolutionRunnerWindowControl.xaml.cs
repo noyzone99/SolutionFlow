@@ -70,7 +70,7 @@ namespace SolutionRunner.ToolWindows.Views
                 VisualStudioControls.CreateIconButton(KnownMonikers.Save, nameof(SolutionRunnerWindowControlViewModel.SaveSequenceCommand), "Save startup profile"),
                 VisualStudioControls.CreateIconButton(deleteIcon, nameof(SolutionRunnerWindowControlViewModel.DeleteSequenceProfileCommand), "Delete startup profile"),
                 importSeparator,
-                VisualStudioControls.CreateIconButton(KnownMonikers.Import, nameof(SolutionRunnerWindowControlViewModel.ImportSequenceProfilesCommand), "Import Visual Studio startup profiles")
+                VisualStudioControls.CreateIconButton(KnownMonikers.VisualStudioDownload, nameof(SolutionRunnerWindowControlViewModel.ImportSequenceProfilesCommand), "Import startup profiles from Visual Studio")
             ];
             for (int column = 0; column < controls.Length; column++)
             {
