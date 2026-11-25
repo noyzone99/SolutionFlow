@@ -24,6 +24,8 @@
                              DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
                     <MenuItem Header="Start" Command="{Binding StartProjectCommand}" Style="{StaticResource VSThemedMenuItemStyle}"
                               Visibility="{Binding ProjectItem.IsStopped, Converter={StaticResource BooleanToVisibility}}" />
+                    <MenuItem Header="Focus project window" Command="{Binding FocusProjectWindowCommand}" Style="{StaticResource VSThemedMenuItemStyle}"
+                              Visibility="{Binding ProjectItem.IsRunning, Converter={StaticResource BooleanToVisibility}}" />
                     <MenuItem Header="Stop" Command="{Binding StopProjectCommand}" Style="{StaticResource VSThemedMenuItemStyle}"
                               Visibility="{Binding ProjectItem.IsRunning, Converter={StaticResource BooleanToVisibility}}" />
                     <MenuItem Header="Attach debugger" Command="{Binding AttachProjectCommand}" Style="{StaticResource VSThemedMenuItemStyle}"
@@ -63,6 +65,7 @@
                             Visibility="{Binding ProjectItem.HaveBuildError, Converter={StaticResource BooleanToVisibility}}" />
                         <ContentPresenter x:Name="StartHost" Visibility="{Binding ProjectItem.IsStopped, Converter={StaticResource BooleanToVisibility}}" />
                         <StackPanel Orientation="Horizontal" Visibility="{Binding ProjectItem.IsRunning, Converter={StaticResource BooleanToVisibility}}">
+                            <ContentPresenter x:Name="FocusHost" />
                             <ContentPresenter x:Name="StopHost" />
                             <ContentPresenter x:Name="AttachHost" Visibility="{Binding ProjectItem.ShowAttach, Converter={StaticResource BooleanToVisibility}}" />
                             <ContentPresenter x:Name="DetachHost" Visibility="{Binding ProjectItem.ShowDetach, Converter={StaticResource BooleanToVisibility}}" />

@@ -39,11 +39,21 @@ namespace SolutionRunner.ToolWindows.Services
 
         internal bool HasBuildOutput => targetPath != null && File.Exists(targetPath);
 
-        internal HashSet<int> FindIds(bool refreshHosts = false)
+        internal HashSet<int> FindIds(bool refreshHosts = false, CancellationToken cancellationToken = default)
         {
             var matches = new HashSet<int>();
-            VisitMatches(process => matches.Add(process.Id), refreshHosts);
+            VisitMatches(process => matches.Add(process.Id), refreshHosts, cancellationToken);
             return matches;
+        }
+
+        internal bool MatchesConsoleTitle(string title)
+        {
+            var value = title.Trim().Trim('"');
+            int separator = Math.Max(value.LastIndexOf('\\'), value.LastIndexOf('/'));
+            var name = value.Substring(separator + 1);
+            return outputNames.Contains(name)
+                || ((name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                    && outputNames.Contains(name.Substring(0, name.Length - 4)));
         }
 
         internal void Stop(CancellationToken cancellationToken)

@@ -26,6 +26,7 @@ namespace SolutionRunner.ToolWindows.ViewModels
         public IAsyncRelayCommand AttachProjectCommand { get; }
         public IAsyncRelayCommand DetachProjectCommand { get; }
         public IAsyncRelayCommand StopProjectCommand { get; }
+        public IAsyncRelayCommand FocusProjectWindowCommand { get; }
         public IAsyncRelayCommand TryActivateProjectCommand { get; }
         public IRelayCommand MoveProjectUpCommand { get; }
         public IRelayCommand MoveProjectDownCommand { get; }
@@ -67,6 +68,8 @@ namespace SolutionRunner.ToolWindows.ViewModels
                         args.PropertyName == nameof(projectItem.IsDebugging) ||
                         args.PropertyName == nameof(projectItem.IsStartingOrStopping))
                     {
+                        if (!CanStopProject)
+                            FocusProjectWindowCommand.Cancel();
                         NotifyExecutionCommands();
                     }
                 };
@@ -82,6 +85,7 @@ namespace SolutionRunner.ToolWindows.ViewModels
             AttachProjectCommand = new AsyncRelayCommand(token => ChangeDebuggerAsync(attach: true, token), () => CanOperate && CanStopProject && !ProjectItem.IsDebugging);
             DetachProjectCommand = new AsyncRelayCommand(token => ChangeDebuggerAsync(attach: false, token), () => CanOperate && CanStopProject && ProjectItem.IsDebugging);
             StopProjectCommand = new AsyncRelayCommand(StopProjectAsync, () => CanOperate && CanStopProject);
+            FocusProjectWindowCommand = new AsyncRelayCommand(FocusProjectWindowAsync, () => CanOperate && CanStopProject);
             TryActivateProjectCommand = new AsyncRelayCommand(TryActivateProjectAsync);
             MoveProjectUpCommand = runner.CreateMoveCommand(this, -1);
             MoveProjectDownCommand = runner.CreateMoveCommand(this, 1);
@@ -102,6 +106,7 @@ namespace SolutionRunner.ToolWindows.ViewModels
             AttachProjectCommand.NotifyCanExecuteChanged();
             DetachProjectCommand.NotifyCanExecuteChanged();
             StopProjectCommand.NotifyCanExecuteChanged();
+            FocusProjectWindowCommand.NotifyCanExecuteChanged();
         }
 
         private async Task StartProjectAsync(bool restart, CancellationToken cancellationToken)
@@ -418,6 +423,30 @@ namespace SolutionRunner.ToolWindows.ViewModels
         public bool CanStartProject => CanOperate && ProjectItem?.IsLaunchable == true && ProjectItem.CanEditSettings;
         public bool CanStopProject => !disposed && ProjectItem?.IsRunning == true && !ProjectItem.IsStartingOrStopping;
 
+        private async Task FocusProjectWindowAsync(CancellationToken cancellationToken)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+            if (!CanOperate || !CanStopProject)
+                return;
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            try
+            {
+                await ProjectWindowFocus.ActivateAsync(projectProcesses, timeout.Token).WithCancellation(timeout.Token);
+            }
+            catch (Exception error) when (!cancellationToken.IsCancellationRequested)
+            {
+                var reason = error is OperationCanceledException ? "Window lookup timed out." : error.Message;
+                var message = $"Could not focus {ProjectItem.ProjectName}: {reason}";
+                await VS.StatusBar.ShowMessageAsync(message);
+                await SolutionRunnerWindowControlViewModel.Output.WriteLineAsync(message);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+            }
+        }
+
         private async Task ChangeDebuggerAsync(bool attach, CancellationToken cancellationToken)
         {
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
@@ -705,6 +734,7 @@ namespace SolutionRunner.ToolWindows.ViewModels
             disposed = true;
             StartProjectCommand.Cancel();
             RestartProjectCommand.Cancel();
+            FocusProjectWindowCommand.Cancel();
             TryDisposeProcessStatusCheckTaskAndCancellationToken();
 
             if (pipeClient != null)

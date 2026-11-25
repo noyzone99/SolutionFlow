@@ -50,6 +50,7 @@
     <Compile Include="ToolWindows\Models\StartupProject.cs" />
     <Compile Include="ToolWindows\Services\StartupProjectsManager.cs" />
     <Compile Include="ToolWindows\Services\ProjectProcesses.cs" />
+    <Compile Include="ToolWindows\Services\ProjectWindowFocus.cs" />
     <Compile Include="ToolWindows\Services\SequenceProfilesFile.cs" />
     <Compile Include="ToolWindows\Services\VisualStudioLaunchProfiles.cs" />
     <Compile Include="SolutionRunnerPackage.cs" />
@@ -136,7 +137,18 @@
     <Reference Include="PresentationCore" />
     <Reference Include="PresentationFramework" />
     <Reference Include="WindowsBase" />
+    <Reference Include="UIAutomationClient" />
+    <Reference Include="UIAutomationTypes" />
     <Reference Include="System.ComponentModel.Composition" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SolutionRunner.ConsoleProbe\SolutionRunner.ConsoleProbe.csproj">
+      <Project>{39CD1147-2FE7-4955-B5E6-E954D664835B}</Project>
+      <Name>SolutionRunner.ConsoleProbe</Name>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <IncludeOutputGroupsInVSIX>BuiltProjectOutputGroup</IncludeOutputGroupsInVSIX>
+      <VSIXSubPath>tools</VSIXSubPath>
+    </ProjectReference>
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Community.VisualStudio.VSCT" Version="16.0.29.6" PrivateAssets="all" />

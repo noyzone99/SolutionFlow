@@ -24,6 +24,7 @@ namespace SolutionRunner.ToolWindows.Views
                 "Move project down");
             StartHost.Content = VisualStudioControls.CreateIconButton(KnownMonikers.Run, nameof(ProjectItemControlViewModel.StartProjectCommand), "Start project");
             RestartHost.Content = VisualStudioControls.CreateIconButton(KnownMonikers.Restart, nameof(ProjectItemControlViewModel.RestartProjectCommand), "Restart project");
+            FocusHost.Content = VisualStudioControls.CreateIconButton(KnownMonikers.BringToFront, nameof(ProjectItemControlViewModel.FocusProjectWindowCommand), "Focus project window or terminal");
             StopHost.Content = VisualStudioControls.CreateIconButton(KnownMonikers.Stop, nameof(ProjectItemControlViewModel.StopProjectCommand), "Stop project");
             AttachHost.Content = VisualStudioControls.CreateIconButton(KnownMonikers.AddConnection, nameof(ProjectItemControlViewModel.AttachProjectCommand), "Attach debugger");
             DetachHost.Content = VisualStudioControls.CreateIconButton(KnownMonikers.Disconnect, nameof(ProjectItemControlViewModel.DetachProjectCommand), "Detach debugger");
