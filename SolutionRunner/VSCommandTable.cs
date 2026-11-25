@@ -24,6 +24,10 @@ namespace SolutionRunner
     internal sealed partial class PackageIds
     {
         public const int ShowSolutionRunnerWindowCommand = 0x0100;
+        public const int StartStartupSequenceCommand = 0x0101;
+        public const int CancelStartupSequenceCommand = 0x0102;
+        public const int SolutionRunnerToolbar = 0x0200;
+        public const int SolutionRunnerToolbarGroup = 0x0201;
         public const int bmpSmallIcon = 0x0001;
     }
 }

@@ -6,12 +6,48 @@
 	<Include href="VSGlobals.vsct"/>
 
 	<Commands package="SolutionRunner">
+		<Menus>
+			<Menu guid="SolutionRunner" id="SolutionRunnerToolbar" type="Toolbar">
+				<CommandFlag>DefaultDocked</CommandFlag>
+				<Strings>
+					<ButtonText>Solution Runner</ButtonText>
+					<CommandName>Solution Runner</CommandName>
+				</Strings>
+			</Menu>
+		</Menus>
+		<Groups>
+			<Group guid="SolutionRunner" id="SolutionRunnerToolbarGroup" priority="0x0100">
+				<Parent guid="SolutionRunner" id="SolutionRunnerToolbar" />
+			</Group>
+		</Groups>
 		<!-- Define custom images if you want to use your own icon -->
 		<Bitmaps>
 			<Bitmap guid="guidSmallIcon" href="Resources\SmallIcon.png" usedList="bmpSmallIcon"/>
 		</Bitmaps>
 
 		<Buttons>
+			<Button guid="SolutionRunner" id="StartStartupSequenceCommand" priority="0x0100" type="Button">
+				<Parent guid="SolutionRunner" id="SolutionRunnerToolbarGroup" />
+				<Icon guid="ImageCatalogGuid" id="Run" />
+				<CommandFlag>IconIsMoniker</CommandFlag>
+				<CommandFlag>DontCache</CommandFlag>
+				<CommandFlag>Pict</CommandFlag>
+				<Strings>
+					<ButtonText>Start Solution Runner Sequence</ButtonText>
+					<LocCanonicalName>.SolutionRunner.StartSequence</LocCanonicalName>
+				</Strings>
+			</Button>
+			<Button guid="SolutionRunner" id="CancelStartupSequenceCommand" priority="0x0200" type="Button">
+				<Parent guid="SolutionRunner" id="SolutionRunnerToolbarGroup" />
+				<Icon guid="ImageCatalogGuid" id="Cancel" />
+				<CommandFlag>IconIsMoniker</CommandFlag>
+				<CommandFlag>DefaultDisabled</CommandFlag>
+				<CommandFlag>DontCache</CommandFlag>
+				<Strings>
+					<ButtonText>Cancel Solution Runner Sequence</ButtonText>
+					<LocCanonicalName>.SolutionRunner.CancelSequence</LocCanonicalName>
+				</Strings>
+			</Button>
 			<Button guid="SolutionRunner" id="ShowSolutionRunnerWindowCommand" priority="0x0100" type="Button">
 				<Parent guid="VSMainMenu" id="View.ExplorerWindowsGroup"/>
 				<Icon guid="guidSmallIcon" id="bmpSmallIcon" />
@@ -23,10 +59,20 @@
 		</Buttons>
 	</Commands>
 
+	<CommandPlacements>
+		<CommandPlacement guid="SolutionRunner" id="ShowSolutionRunnerWindowCommand" priority="0x0300">
+			<Parent guid="SolutionRunner" id="SolutionRunnerToolbarGroup" />
+		</CommandPlacement>
+	</CommandPlacements>
+
 	<Symbols>
 		<!-- Command Set GUID for your extension -->
 		<GuidSymbol name="SolutionRunner" value="{f4ad53e6-1564-48ba-8edf-d0950c6a713a}">
 			<IDSymbol name="ShowSolutionRunnerWindowCommand" value="0x0100" />
+			<IDSymbol name="StartStartupSequenceCommand" value="0x0101" />
+			<IDSymbol name="CancelStartupSequenceCommand" value="0x0102" />
+			<IDSymbol name="SolutionRunnerToolbar" value="0x0200" />
+			<IDSymbol name="SolutionRunnerToolbarGroup" value="0x0201" />
 		</GuidSymbol>
 
 		<!-- GUID for custom images - Generate a new GUID if you use this -->
