@@ -38,6 +38,7 @@ namespace SolutionRunner.ToolWindows.ViewModels
         public const int normalCheckProcessStatusDelay = 10000;
         public const int fastCheckProcessStatusDelay = 250;
         private const int launchMonitorTimeoutMilliseconds = 5000;
+        internal static readonly TimeSpan stopTimeout = TimeSpan.FromSeconds(8);
         // The ProjectDebugger rule uses this command for the .NET launch-profile menu.
         private static readonly Guid launchProfileCommandGroup = new("568ABDF7-D522-474D-9EED-34B5E5095BA5");
         private const uint launchProfileCommandId = 0x100;
@@ -367,7 +368,7 @@ namespace SolutionRunner.ToolWindows.ViewModels
         {
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
             var elapsed = Stopwatch.StartNew();
-            while (!ProjectItem.IsRunning && ProjectItem.IsStartingOrStopping
+            while (!ProjectItem.IsRunning && awaitingLaunchDetection
                 && elapsed.ElapsedMilliseconds < launchMonitorTimeoutMilliseconds)
                 await Task.Delay(fastCheckProcessStatusDelay, cancellationToken);
 
@@ -460,15 +461,21 @@ namespace SolutionRunner.ToolWindows.ViewModels
         {
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
             TryDisposeProcessStatusCheckTaskAndCancellationToken();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(stopTimeout);
             try
             {
                 var locator = projectProcesses;
-                var ids = await Task.Run(() => locator.FindIds(refreshHosts: true), cancellationToken);
-                var terminatingInDebugger = await TerminateDebuggedProcessesAsync(ids, cancellationToken);
-                await Task.Run(() => locator.Stop(terminatingInDebugger), cancellationToken);
+                var token = timeout.Token;
+                // Visual Studio observes process exit without a debugger command that could stall during a session change.
+                await Task.Run(() => locator.Stop(token), token).WithCancellation(token);
                 await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                 ProjectItem.IsRunning = false;
                 ProjectItem.IsDebugging = false;
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException($"Process shutdown could not be confirmed within {stopTimeout.TotalSeconds:0} seconds.");
             }
             finally
             {
@@ -476,33 +483,6 @@ namespace SolutionRunner.ToolWindows.ViewModels
                 if (!disposed)
                     ReStartCheckProcessStatus(normalCheckProcessStatusDelay);
             }
-        }
-
-        private static async Task<HashSet<int>> TerminateDebuggedProcessesAsync(HashSet<int> ids, CancellationToken cancellationToken)
-        {
-            var terminating = new HashSet<int>();
-            if (ids.Count == 0)
-                return terminating;
-
-            try
-            {
-                var dte = await VS.GetServiceAsync<DTE, DTE2>();
-                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
-                if (dte == null || dte.Debugger.CurrentMode == dbgDebugMode.dbgDesignMode)
-                    return terminating;
-
-                foreach (var target in GetMatchingLocalDebuggerProcesses(dte.Debugger, ids, debugged: true))
-                {
-                    var processId = target.ProcessID;
-                    target.Terminate(false);
-                    terminating.Add(processId);
-                }
-            }
-            catch (COMException)
-            {
-                // The OS fallback rechecks the project's process identity if the debugger no longer handles it.
-            }
-            return terminating;
         }
 
         public async Task TryActivateProjectAsync(CancellationToken cancellationToken)
@@ -554,9 +534,7 @@ namespace SolutionRunner.ToolWindows.ViewModels
                         await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
                         cancellationToken.ThrowIfCancellationRequested();
                         var started = isRunning && !ProjectItem.IsRunning;
-                        if (isRunning)
-                            await UpdateDebuggerStateAsync(ids, cancellationToken);
-                        else
+                        if (!isRunning)
                             ProjectItem.IsDebugging = false;
 
                         ProjectItem.IsRunning = isRunning;
@@ -567,6 +545,8 @@ namespace SolutionRunner.ToolWindows.ViewModels
                         }
                         if (started)
                             TryConnectToLoggerNamedPipeAsync(cancellationToken).Forget();
+                        if (isRunning)
+                            await UpdateDebuggerStateAsync(ids, cancellationToken);
                     }
 
                     int nextCheck = isRunning ? 1000 : checkEveryMillisecondsDelay;

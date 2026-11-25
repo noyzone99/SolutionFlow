@@ -844,7 +844,7 @@ namespace SolutionRunner.ToolWindows.ViewModels
                 .Append(StartAllSelectedProjectsCommand.ExecutionTask).Where(task => task != null && !task.IsCompleted).ToArray();
             try
             {
-                await Task.WhenAll(operations);
+                await Task.WhenAll(operations).WithTimeout(ProjectItemControlViewModel.stopTimeout).WithCancellation(cancellationToken);
             }
             catch (Exception error) when (!cancellationToken.IsCancellationRequested)
             {

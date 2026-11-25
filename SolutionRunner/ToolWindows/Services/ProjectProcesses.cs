@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Management;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Xml;
 
 namespace SolutionRunner.ToolWindows.Services
@@ -12,6 +13,7 @@ namespace SolutionRunner.ToolWindows.Services
     internal sealed class ProjectProcesses
     {
         private static readonly object hostGate = new();
+        private static readonly TimeSpan hostQueryTimeout = TimeSpan.FromSeconds(3);
         private static readonly int visualStudioProcessId = GetCurrentProcessId();
         private static Dictionary<int, string[]> hostArguments = [];
         private static DateTime nextHostRefresh;
@@ -44,33 +46,34 @@ namespace SolutionRunner.ToolWindows.Services
             return matches;
         }
 
-        internal void Stop(ISet<int> terminatingInDebugger)
+        internal void Stop(CancellationToken cancellationToken)
         {
             Exception failure = null;
             VisitMatches(process =>
             {
                 try
                 {
-                    if (terminatingInDebugger.Contains(process.Id) && process.WaitForExit(5000))
+                    if (process.HasExited)
                         return;
 
+                    cancellationToken.ThrowIfCancellationRequested();
                     process.Kill();
                     if (!process.WaitForExit(5000))
                         throw new TimeoutException($"Process {process.Id} did not exit within five seconds.");
                 }
-                catch (InvalidOperationException) when (process.HasExited)
+                catch (Exception error) when ((error is InvalidOperationException or Win32Exception) && process.HasExited)
                 {
                 }
                 catch (Exception error) when (error is InvalidOperationException or Win32Exception or TimeoutException)
                 {
                     failure ??= error;
                 }
-            }, refreshHosts: true);
+            }, refreshHosts: true, cancellationToken);
             if (failure != null)
                 throw new InvalidOperationException(failure.Message, failure);
         }
 
-        private void VisitMatches(Action<Process> visit, bool refreshHosts = false)
+        private void VisitMatches(Action<Process> visit, bool refreshHosts, CancellationToken cancellationToken = default)
         {
             foreach (var name in outputNames.Concat(["dotnet", "iisexpress"]).Distinct(StringComparer.OrdinalIgnoreCase))
             {
@@ -78,6 +81,7 @@ namespace SolutionRunner.ToolWindows.Services
                 {
                     using (process)
                     {
+                        cancellationToken.ThrowIfCancellationRequested();
                         if (process.Id != visualStudioProcessId && BelongsToProject(process, name, refreshHosts))
                             visit(process);
                     }
@@ -100,7 +104,11 @@ namespace SolutionRunner.ToolWindows.Services
 
                 return MatchesOutput(process.MainModule?.FileName, ".exe");
             }
-            catch (Exception error) when (error is InvalidOperationException or Win32Exception or ManagementException
+            catch (ManagementException) when (!refreshHosts)
+            {
+                return false;
+            }
+            catch (Exception error) when (error is InvalidOperationException or Win32Exception
                 or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or XmlException)
             {
                 return false;
@@ -166,6 +174,7 @@ namespace SolutionRunner.ToolWindows.Services
             if (refresh)
             {
                 using var searcher = new ManagementObjectSearcher($"SELECT CommandLine FROM Win32_Process WHERE ProcessId = {processId}");
+                searcher.Options.Timeout = hostQueryTimeout;
                 using var results = searcher.Get();
                 using var process = results.Cast<ManagementObject>().FirstOrDefault();
                 return ParseArguments(process?["CommandLine"] as string);
@@ -177,6 +186,7 @@ namespace SolutionRunner.ToolWindows.Services
                 if (DateTime.UtcNow >= nextHostRefresh)
                 {
                     using var searcher = new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name = 'dotnet.exe' OR Name = 'iisexpress.exe'");
+                    searcher.Options.Timeout = hostQueryTimeout;
                     using var results = searcher.Get();
                     var snapshot = new Dictionary<int, string[]>();
                     foreach (ManagementBaseObject process in results)
