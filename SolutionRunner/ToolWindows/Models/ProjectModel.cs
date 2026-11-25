@@ -222,7 +222,5 @@ namespace SolutionRunner.ToolWindows.Models
     public sealed class LaunchProfile(string name)
     {
         public string Name { get; } = name;
-        public string DisplayName => Name ?? "VS active";
-        public string Description => Name ?? "Use the active launch profile in Visual Studio";
     }
 }

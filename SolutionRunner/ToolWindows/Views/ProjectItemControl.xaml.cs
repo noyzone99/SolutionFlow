@@ -55,13 +55,13 @@ namespace SolutionRunner.ToolWindows.Views
 
             var profile = VisualStudioControls.Create<ComboBox>(VsResourceKeys.ComboBoxStyleKey);
             profile.MinHeight = 20;
-            profile.DisplayMemberPath = nameof(LaunchProfile.DisplayName);
+            profile.DisplayMemberPath = nameof(LaunchProfile.Name);
             profile.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(ProjectProperty(nameof(ProjectModel.LaunchProfiles))));
             profile.SetBinding(ComboBox.SelectedItemProperty, new Binding(ProjectProperty(nameof(ProjectModel.SelectedProfile)))
             {
                 Mode = BindingMode.TwoWay
             });
-            profile.SetBinding(ToolTipProperty, new Binding(ProjectProperty($"{nameof(ProjectModel.SelectedProfile)}.{nameof(LaunchProfile.Description)}")));
+            profile.SetBinding(ToolTipProperty, new Binding(ProjectProperty($"{nameof(ProjectModel.SelectedProfile)}.{nameof(LaunchProfile.Name)}")));
             AutomationProperties.SetName(profile, "Launch profile");
             ProfileHost.Content = profile;
 

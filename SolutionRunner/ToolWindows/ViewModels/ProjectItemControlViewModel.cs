@@ -265,10 +265,8 @@ namespace SolutionRunner.ToolWindows.ViewModels
 
                 if (File.Exists(path) && JObject.Parse(File.ReadAllText(path)).GetValue("profiles", StringComparison.OrdinalIgnoreCase) is JObject settings)
                 {
-                    var configured = settings.Properties().Where(profile => profile.Value is JObject && !string.IsNullOrWhiteSpace(profile.Name))
+                    profiles = settings.Properties().Where(profile => profile.Value is JObject && !string.IsNullOrWhiteSpace(profile.Name))
                         .Select(profile => new LaunchProfile(profile.Name)).ToArray();
-                    if (configured.Length > 0)
-                        profiles = [new LaunchProfile(null), .. configured];
                 }
             }
             catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or COMException)
