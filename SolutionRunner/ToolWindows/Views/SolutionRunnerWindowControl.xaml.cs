@@ -26,6 +26,14 @@ namespace SolutionRunner.ToolWindows.Views
             InitializeComponent();
             DataContext = runner;
             CreateActionsRow(runner);
+            var visibility = VisualStudioControls.CreateIconButton(KnownMonikers.Visible, null, "Project visibility filters");
+            visibility.Click += (_, _) =>
+            {
+                var menu = VisibilityFilterHost.ContextMenu;
+                menu.PlacementTarget = visibility;
+                menu.IsOpen = true;
+            };
+            VisibilityFilterHost.Content = visibility;
             Loaded += (_, _) => CheckForNewVersionAsync().Forget();
         }
 
@@ -86,14 +94,14 @@ namespace SolutionRunner.ToolWindows.Views
             search.Text = runner.SearchText;
             AutomationProperties.SetName(search, "Search projects");
             search.TextChanged += (_, _) => runner.SearchText = search.Text;
-            SearchRow.Children.Add(search);
+            SearchBoxHost.Children.Add(search);
             return true;
         }
 
         internal void AttachSearch(IVsWindowSearchHostFactory factory, IVsWindowSearch search)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
-            searchHost = factory.CreateWindowSearchHost(SearchRow, null);
+            searchHost = factory.CreateWindowSearchHost(SearchBoxHost, null);
             searchHost.SetupSearch(search);
             searchHost.IsVisible = true;
         }

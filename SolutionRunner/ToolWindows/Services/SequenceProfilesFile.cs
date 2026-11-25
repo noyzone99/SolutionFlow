@@ -32,10 +32,11 @@ namespace SolutionRunner.ToolWindows.Services
                 var steps = projects.Select(project => new StoredProject
                 {
                     Path = GetPortablePath(folder, project.ProjectFullPath),
-                    Start = project.RunType != RunType.None,
+                    Start = !project.IsHidden && project.RunType != RunType.None,
                     Debug = project.LaunchWithDebugger ?? (project.RunType == RunType.Debug),
                     WaitBeforeMs = project.DelayMilliseconds,
-                    LaunchProfile = project.LaunchProfileName
+                    LaunchProfile = project.LaunchProfileName,
+                    Hidden = project.IsHidden
                 });
                 profiles[existing?.Name ?? name] = JArray.FromObject(steps);
                 return true;
@@ -137,10 +138,11 @@ namespace SolutionRunner.ToolWindows.Services
                     projects.Add(new StartupProject
                     {
                         ProjectFullPath = path,
-                        RunType = step.Start ? runMode : RunType.None,
+                        RunType = step.Start && !step.Hidden ? runMode : RunType.None,
                         LaunchWithDebugger = step.Debug,
                         DelayMilliseconds = step.WaitBeforeMs,
-                        LaunchProfileName = step.LaunchProfile
+                        LaunchProfileName = step.LaunchProfile,
+                        IsHidden = step.Hidden
                     });
                 }
                 result.Add(profile.Name, projects);
@@ -175,6 +177,9 @@ namespace SolutionRunner.ToolWindows.Services
 
             [JsonProperty("launchProfile", NullValueHandling = NullValueHandling.Ignore)]
             public string LaunchProfile { get; set; }
+
+            [JsonProperty("hidden", DefaultValueHandling = DefaultValueHandling.Ignore)]
+            public bool Hidden { get; set; }
         }
     }
 }

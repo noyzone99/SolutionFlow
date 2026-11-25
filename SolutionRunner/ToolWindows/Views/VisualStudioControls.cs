@@ -59,7 +59,8 @@ namespace SolutionRunner.ToolWindows.Views
                 image.Opacity = enabled ? 1 : 0.5;
             };
             button.ToolTip = name;
-            button.SetBinding(Button.CommandProperty, new Binding(command));
+            if (command != null)
+                button.SetBinding(Button.CommandProperty, new Binding(command));
             AutomationProperties.SetName(button, name);
             return button;
         }

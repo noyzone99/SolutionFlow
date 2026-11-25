@@ -1,4 +1,5 @@
 ﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.VisualStudio.Imaging;
 using Microsoft.VisualStudio.Imaging.Interop;
 using System.Collections.Generic;
 using System.Globalization;
@@ -18,6 +19,7 @@ namespace SolutionRunner.ToolWindows.Models
         public Project SolutionProject { get; set; }
         public ImageMoniker Icon { get; set; }
         public bool IsLaunchable { get; set; }
+        public bool IsTestOrBenchmark { get; set; }
         public bool IsStopped => !IsRunning;
         public bool CanEditSettings => IsStopped && !IsStartingOrStopping;
         public bool ShowAttach => IsRunning && !IsDebugging;
@@ -62,8 +64,30 @@ namespace SolutionRunner.ToolWindows.Models
         public bool IncludeInStartup
         {
             get => includeInStartup;
-            set => SetProperty(ref includeInStartup, value);
+            set => SetProperty(ref includeInStartup, value && !IsHidden);
         }
+
+        private bool isHidden;
+        public bool IsHidden
+        {
+            get => isHidden;
+            internal set
+            {
+                if (isHidden == value)
+                    return;
+
+                if (value)
+                    IncludeInStartup = false;
+                SetProperty(ref isHidden, value);
+                OnPropertyChanged(nameof(CanIncludeInSequence));
+                OnPropertyChanged(nameof(VisibilityIcon));
+                OnPropertyChanged(nameof(VisibilityAction));
+            }
+        }
+
+        public bool CanIncludeInSequence => !IsHidden;
+        public ImageMoniker VisibilityIcon => IsHidden ? KnownMonikers.StatusHidden : KnownMonikers.Visible;
+        public string VisibilityAction => IsHidden ? "Show project in this profile" : "Hide project in this profile";
 
         private bool launchWithDebugger;
         public bool LaunchWithDebugger
@@ -102,6 +126,7 @@ namespace SolutionRunner.ToolWindows.Models
         internal void ApplyStartupSettings(StartupProject settings)
         {
             var previousDelay = DelayText;
+            IsHidden = settings?.IsHidden == true;
             IncludeInStartup = settings != null && settings.RunType != RunType.None;
             LaunchWithDebugger = settings?.LaunchWithDebugger ?? (settings?.RunType == RunType.Debug);
             DelayMilliseconds = Math.Max(0, settings?.DelayMilliseconds ?? 0);
@@ -187,6 +212,7 @@ namespace SolutionRunner.ToolWindows.Models
                 RunType = IncludeInStartup ? mode : RunType.None,
                 LaunchWithDebugger = LaunchWithDebugger,
                 LaunchProfileName = LaunchProfileName,
+                IsHidden = IsHidden,
                 DelayMilliseconds = validDelay ? delay : DelayMilliseconds,
                 DelayText = validDelay ? null : DelayText
             };

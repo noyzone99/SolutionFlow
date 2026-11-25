@@ -20,6 +20,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Data;
+using System.Xml;
 using Project = Community.VisualStudio.Toolkit.Project;
 
 namespace SolutionRunner.ToolWindows.ViewModels
@@ -93,6 +94,42 @@ namespace SolutionRunner.ToolWindows.ViewModels
             {
                 ThreadHelper.ThrowIfNotOnUIThread();
                 if (SetProperty(ref searchText, value ?? string.Empty))
+                    RefreshFilter();
+            }
+        }
+
+        private bool showNonLaunchableProjects;
+        public bool ShowNonLaunchableProjects
+        {
+            get => showNonLaunchableProjects;
+            set
+            {
+                ThreadHelper.ThrowIfNotOnUIThread();
+                if (SetProperty(ref showNonLaunchableProjects, value))
+                    RefreshFilter();
+            }
+        }
+
+        private bool showTestProjects;
+        public bool ShowTestProjects
+        {
+            get => showTestProjects;
+            set
+            {
+                ThreadHelper.ThrowIfNotOnUIThread();
+                if (SetProperty(ref showTestProjects, value))
+                    RefreshFilter();
+            }
+        }
+
+        private bool showHiddenProjects;
+        public bool ShowHiddenProjects
+        {
+            get => showHiddenProjects;
+            set
+            {
+                ThreadHelper.ThrowIfNotOnUIThread();
+                if (SetProperty(ref showHiddenProjects, value))
                     RefreshFilter();
             }
         }
@@ -198,10 +235,10 @@ namespace SolutionRunner.ToolWindows.ViewModels
                 var loaded = string.IsNullOrEmpty(path) ? [] : (await VS.Solutions.GetAllProjectsAsync())
                     .Where(project => !string.IsNullOrWhiteSpace(project.FullPath)).ToList();
                 bool sameSolution = string.Equals(solutionPath, path, StringComparison.OrdinalIgnoreCase);
-                var launchable = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                var projectKinds = new Dictionary<string, (bool Launchable, bool TestOrBenchmark)>(StringComparer.OrdinalIgnoreCase);
                 foreach (var project in loaded.Where(project => !sameSolution || !Projects.Any(row =>
                     string.Equals(row.ProjectItem.SolutionProject.FullPath, project.FullPath, StringComparison.OrdinalIgnoreCase))))
-                    launchable[project.FullPath] = await IsLaunchableAsync(project);
+                    projectKinds[project.FullPath] = (await IsLaunchableAsync(project), await IsTestOrBenchmarkAsync(project));
 
                 Dictionary<string, List<StartupProject>> stored = null;
                 string readError = null;
@@ -267,12 +304,14 @@ namespace SolutionRunner.ToolWindows.ViewModels
                     if (existing == null)
                     {
                         var settings = savedByPath.TryGetValue(project.FullPath, out var item) ? item.project : null;
+                        var kind = projectKinds[project.FullPath];
                         var model = new ProjectModel
                         {
                             SolutionProject = project,
                             ProjectName = GetProjectName(project),
                             Icon = GetProjectIcon(project),
-                            IsLaunchable = launchable[project.FullPath]
+                            IsLaunchable = kind.Launchable,
+                            IsTestOrBenchmark = kind.TestOrBenchmark
                         };
                         model.ApplyStartupSettings(settings);
                         model.PropertyChanged += OnProjectChanged;
@@ -291,7 +330,7 @@ namespace SolutionRunner.ToolWindows.ViewModels
                 }
 
                 IncludeNewProjectsInConfiguration();
-                NotifyMoveCommands();
+                RefreshFilter();
                 UpdateProfileCommands();
                 if (readError != null)
                     await Output.WriteLineAsync($"Could not load solutionrunner.json: {readError}");
@@ -341,13 +380,18 @@ namespace SolutionRunner.ToolWindows.ViewModels
                 return;
 
             if (args.PropertyName is nameof(ProjectModel.IncludeInStartup) or nameof(ProjectModel.LaunchWithDebugger)
-                or nameof(ProjectModel.DelayText) or nameof(ProjectModel.LaunchProfileName))
+                or nameof(ProjectModel.DelayText) or nameof(ProjectModel.LaunchProfileName) or nameof(ProjectModel.IsHidden))
                 RecordProfileEdit();
 
             if (args.PropertyName is nameof(ProjectModel.IsRunning) or nameof(ProjectModel.IsStartingOrStopping))
                 NotifyExecutionAvailability();
             else if (args.PropertyName == nameof(ProjectModel.IncludeInStartup))
                 NotifyProjectCommands();
+            else if (args.PropertyName == nameof(ProjectModel.IsHidden))
+            {
+                RefreshFilter();
+                NotifyProjectCommands();
+            }
         }
 
         private void NotifyExecutionAvailability()
@@ -451,7 +495,7 @@ namespace SolutionRunner.ToolWindows.ViewModels
                 updatingStartupSelection = false;
             }
 
-            NotifyMoveCommands();
+            RefreshFilter();
             NotifyProjectCommands();
             UpdateProfileCommands();
         }
@@ -509,13 +553,16 @@ namespace SolutionRunner.ToolWindows.ViewModels
         {
             SaveSequenceCommand.NotifyCanExecuteChanged();
             DeleteSequenceProfileCommand.NotifyCanExecuteChanged();
+            foreach (var row in Projects)
+                row.ToggleProjectVisibilityCommand.NotifyCanExecuteChanged();
             OnPropertyChanged(nameof(CanSelectSequenceProfile));
         }
 
         private bool CanSaveSequence() =>
             !solutionClosing && !IsExecutionActive && profileFileReadable && !string.IsNullOrEmpty(solutionPath)
-            && (selectedSequenceProfile == null || HasPendingChanges)
-            && Projects.Any(row => row.ProjectItem.IsLaunchable && row.ProjectItem.IncludeInStartup)
+            && (selectedSequenceProfile != null ? HasPendingChanges :
+                workingProjects.Any(project => project.IsHidden) ||
+                Projects.Any(row => row.ProjectItem.IsLaunchable && row.ProjectItem.IncludeInStartup))
             && workingProjects.All(project => project.DelayText == null);
 
         private Task SaveSequenceAsync() => SaveProfileAsync();
@@ -622,6 +669,7 @@ namespace SolutionRunner.ToolWindows.ViewModels
         private static bool SameSettings(StartupProject left, StartupProject right) =>
             string.Equals(left.ProjectFullPath, right.ProjectFullPath, StringComparison.OrdinalIgnoreCase)
             && left.RunType == right.RunType
+            && left.IsHidden == right.IsHidden
             && DebugEnabled(left) == DebugEnabled(right)
             && left.DelayMilliseconds == right.DelayMilliseconds && left.DelayText == right.DelayText
             && left.LaunchProfileName == right.LaunchProfileName;
@@ -662,13 +710,15 @@ namespace SolutionRunner.ToolWindows.ViewModels
             bool originalStart = original.RunType != RunType.None;
             bool editedStart = edited.RunType != RunType.None;
             bool start = originalStart != editedStart ? editedStart : destination.RunType != RunType.None;
+            bool hidden = original.IsHidden != edited.IsHidden ? edited.IsHidden : destination.IsHidden;
             bool debug = DebugEnabled(original) != DebugEnabled(edited) ? DebugEnabled(edited) : DebugEnabled(destination);
             bool delayChanged = original.DelayMilliseconds != edited.DelayMilliseconds || original.DelayText != edited.DelayText;
             var mode = debug ? RunType.Debug : RunType.Run;
             return new StartupProject
             {
                 ProjectFullPath = destination.ProjectFullPath,
-                RunType = start ? mode : RunType.None,
+                RunType = start && !hidden ? mode : RunType.None,
+                IsHidden = hidden,
                 LaunchWithDebugger = debug,
                 DelayMilliseconds = delayChanged ? edited.DelayMilliseconds : destination.DelayMilliseconds,
                 DelayText = delayChanged ? edited.DelayText : destination.DelayText,
@@ -684,11 +734,21 @@ namespace SolutionRunner.ToolWindows.ViewModels
             await Output.ActivateAsync();
         }
 
-        private bool CanMoveProject(ProjectItemControlViewModel project, int direction)
+        private int GetMoveTarget(ProjectItemControlViewModel project, int direction)
         {
+            if (IsExecutionActive || !string.IsNullOrWhiteSpace(SearchText))
+                return -1;
+
             int index = Projects.IndexOf(project);
-            return !IsExecutionActive && string.IsNullOrWhiteSpace(SearchText)
-                && index >= 0 && index + direction >= 0 && index + direction < Projects.Count;
+            if (index >= 0)
+            {
+                for (int target = index + direction; target >= 0 && target < Projects.Count; target += direction)
+                {
+                    if (FilterProjects(Projects[target]))
+                        return target;
+                }
+            }
+            return -1;
         }
 
         internal IRelayCommand CreateMoveCommand(ProjectItemControlViewModel project, int direction) =>
@@ -698,16 +758,16 @@ namespace SolutionRunner.ToolWindows.ViewModels
                     ThreadHelper.ThrowIfNotOnUIThread();
                     MoveProject(project, direction);
                 },
-                () => CanMoveProject(project, direction));
+                () => GetMoveTarget(project, direction) >= 0);
 
         private void MoveProject(ProjectItemControlViewModel project, int direction)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
-            if (!CanMoveProject(project, direction))
+            int target = GetMoveTarget(project, direction);
+            if (target < 0)
                 return;
 
-            int index = Projects.IndexOf(project);
-            Projects.Move(index, index + direction);
+            Projects.Move(Projects.IndexOf(project), target);
             RecordProfileEdit();
             NotifyMoveCommands();
         }
@@ -733,7 +793,11 @@ namespace SolutionRunner.ToolWindows.ViewModels
             if (item is not ProjectItemControlViewModel row)
                 return false;
 
-            return row.ProjectItem.ProjectName.IndexOf(SearchText.Trim(), StringComparison.CurrentCultureIgnoreCase) >= 0;
+            var project = row.ProjectItem;
+            return (ShowNonLaunchableProjects || project.IsLaunchable)
+                && (ShowTestProjects || !project.IsTestOrBenchmark)
+                && (ShowHiddenProjects || !project.IsHidden)
+                && project.ProjectName.IndexOf(SearchText.Trim(), StringComparison.CurrentCultureIgnoreCase) >= 0;
         }
 
         private async Task StartAllSelectedProjectsAsync(CancellationToken commandToken)
@@ -819,7 +883,7 @@ namespace SolutionRunner.ToolWindows.ViewModels
         }
 
         private static bool CanStartInSequence(ProjectItemControlViewModel row) =>
-            row.ProjectItem.IncludeInStartup && row.CanStartProject;
+            !row.ProjectItem.IsHidden && row.ProjectItem.IncludeInStartup && row.CanStartProject;
 
         public bool CanStartSelectedProjects => CanOperateProjects && Projects.Any(CanStartInSequence);
 
@@ -861,6 +925,43 @@ namespace SolutionRunner.ToolWindows.ViewModels
         public bool CanStopAllProjects => !solutionClosing && (StartAllSelectedProjectsCommand.IsRunning
             || Projects.Any(row => row.ProjectItem.IsRunning || row.ProjectItem.IsStartingOrStopping));
 
+        private static async Task<bool> IsTestOrBenchmarkAsync(Project project)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            if (project.IsCapabilityMatch("TestContainer")
+                || string.Equals(await project.GetAttributeAsync("IsTestProject"), "true", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(await project.GetAttributeAsync("IsTestingPlatformApplication"), "true", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            var path = project.FullPath;
+            var fileName = Path.GetFileNameWithoutExtension(path);
+            var suffix = fileName.Substring(fileName.LastIndexOf('.') + 1);
+            string[] nameSuffixes = ["Test", "Tests", "UnitTests", "IntegrationTests", "Benchmark", "Benchmarks"];
+            if (nameSuffixes.Contains(suffix, StringComparer.OrdinalIgnoreCase))
+                return true;
+
+            await TaskScheduler.Default;
+            try
+            {
+                using var reader = XmlReader.Create(path, new XmlReaderSettings { Async = true, DtdProcessing = DtdProcessing.Prohibit });
+                while (await reader.ReadAsync().ConfigureAwait(false))
+                {
+                    if (reader.NodeType != XmlNodeType.Element || reader.LocalName != "PackageReference")
+                        continue;
+
+                    var package = reader.GetAttribute("Include");
+                    if (string.Equals(package, "BenchmarkDotNet", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(package, "Microsoft.NET.Test.Sdk", StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or XmlException)
+            {
+                // Some project types are not backed by a readable MSBuild file.
+            }
+            return false;
+        }
+
         private static async Task<bool> IsLaunchableAsync(Project project)
         {
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
@@ -874,8 +975,6 @@ namespace SolutionRunner.ToolWindows.ViewModels
 
             string[] executableProjectFiles =
             [
-                "program.cs",
-                "program.vb",
                 "global.asax",
                 "web.config",
                 "app_start/routeconfig.cs",

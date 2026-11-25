@@ -33,6 +33,7 @@
                     <MenuItem Header="Restart" Command="{Binding RestartProjectCommand}" Style="{StaticResource VSThemedMenuItemStyle}"
                               Visibility="{Binding ProjectItem.IsRunning, Converter={StaticResource BooleanToVisibility}}" />
                     <Separator Style="{StaticResource VSThemedSeparatorStyle}" />
+                    <MenuItem Header="{Binding ProjectItem.VisibilityAction}" Command="{Binding ToggleProjectVisibilityCommand}" Style="{StaticResource VSThemedMenuItemStyle}" />
                     <MenuItem Header="Move up" Command="{Binding MoveProjectUpCommand}" Style="{StaticResource VSThemedMenuItemStyle}" />
                     <MenuItem Header="Move down" Command="{Binding MoveProjectDownCommand}" Style="{StaticResource VSThemedMenuItemStyle}" />
                 </ContextMenu>
@@ -67,6 +68,7 @@
                             <ContentPresenter x:Name="DetachHost" Visibility="{Binding ProjectItem.ShowDetach, Converter={StaticResource BooleanToVisibility}}" />
                             <ContentPresenter x:Name="RestartHost" />
                         </StackPanel>
+                        <ContentPresenter x:Name="VisibilityHost" />
                     </StackPanel>
                     <imaging:CrispImage DockPanel.Dock="Left" Moniker="{Binding ProjectItem.Icon}" Margin="0,0,4,0" />
                     <TextBlock Text="{Binding ProjectItem.ProjectName}" ToolTip="{Binding ProjectItem.ProjectName}"

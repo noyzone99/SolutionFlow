@@ -8,6 +8,10 @@
              Background="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}"
              Foreground="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}">
 
+    <UserControl.Resources>
+        <ResourceDictionary Source="pack://application:,,,/SolutionRunner;component/ToolWindows/Resources/ContextMenuResource.xaml" />
+    </UserControl.Resources>
+
     <DockPanel>
         <Grid x:Name="ActionsRow" DockPanel.Dock="Top" Margin="4,2">
             <Grid.ColumnDefinitions>
@@ -19,7 +23,29 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
         </Grid>
-        <Grid x:Name="SearchRow" DockPanel.Dock="Top" />
+        <Grid DockPanel.Dock="Top">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid x:Name="SearchBoxHost" />
+            <ContentPresenter x:Name="VisibilityFilterHost" Grid.Column="1" Margin="1,1,4,2" VerticalAlignment="Center">
+                <ContentPresenter.ContextMenu>
+                    <ContextMenu Style="{StaticResource VSThemedContextMenuStyle}" Placement="Bottom"
+                                 DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                        <MenuItem Header="Show non-launchable projects" IsCheckable="True" StaysOpenOnClick="True"
+                                  IsChecked="{Binding ShowNonLaunchableProjects, Mode=TwoWay}"
+                                  Style="{StaticResource VSThemedMenuItemStyle}" />
+                        <MenuItem Header="Show test and benchmark projects" IsCheckable="True" StaysOpenOnClick="True"
+                                  IsChecked="{Binding ShowTestProjects, Mode=TwoWay}"
+                                  Style="{StaticResource VSThemedMenuItemStyle}" />
+                        <MenuItem Header="Show hidden projects" IsCheckable="True" StaysOpenOnClick="True"
+                                  IsChecked="{Binding ShowHiddenProjects, Mode=TwoWay}"
+                                  Style="{StaticResource VSThemedMenuItemStyle}" />
+                    </ContextMenu>
+                </ContentPresenter.ContextMenu>
+            </ContentPresenter>
+        </Grid>
         <ListBox ItemsSource="{Binding FilteredProjects}" BorderThickness="0" Padding="0"
                  Background="Transparent" Foreground="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}"
                  AutomationProperties.Name="Projects" IsSynchronizedWithCurrentItem="False"

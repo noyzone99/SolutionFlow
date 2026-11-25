@@ -8,6 +8,7 @@
         public bool? LaunchWithDebugger { get; set; }
         public string LaunchProfileName { get; set; }
         public int DelayMilliseconds { get; set; }
+        public bool IsHidden { get; set; }
         internal string DelayText { get; set; }
     }
 }

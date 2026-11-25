@@ -27,8 +27,17 @@ namespace SolutionRunner.ToolWindows.Views
             StopHost.Content = VisualStudioControls.CreateIconButton(KnownMonikers.Stop, nameof(ProjectItemControlViewModel.StopProjectCommand), "Stop project");
             AttachHost.Content = VisualStudioControls.CreateIconButton(KnownMonikers.AddConnection, nameof(ProjectItemControlViewModel.AttachProjectCommand), "Attach debugger");
             DetachHost.Content = VisualStudioControls.CreateIconButton(KnownMonikers.Disconnect, nameof(ProjectItemControlViewModel.DetachProjectCommand), "Detach debugger");
+            var visibility = VisualStudioControls.CreateIconButton(KnownMonikers.Visible,
+                nameof(ProjectItemControlViewModel.ToggleProjectVisibilityCommand), "Hide project in this profile");
+            var image = (CrispImage)visibility.Content;
+            image.SetBinding(CrispImage.MonikerProperty, new Binding(ProjectProperty(nameof(ProjectModel.VisibilityIcon))));
+            var visibilityAction = new Binding(ProjectProperty(nameof(ProjectModel.VisibilityAction)));
+            visibility.SetBinding(ToolTipProperty, visibilityAction);
+            visibility.SetBinding(AutomationProperties.NameProperty, visibilityAction);
+            VisibilityHost.Content = visibility;
 
             var include = CreateCheckBox("In sequence", nameof(ProjectModel.IncludeInStartup), "Include this project in the startup sequence");
+            include.SetBinding(IsEnabledProperty, new Binding(ProjectProperty(nameof(ProjectModel.CanIncludeInSequence))));
             IncludeHost.Content = include;
             DebugHost.Content = CreateCheckBox("Attach debugger", nameof(ProjectModel.LaunchWithDebugger), "Launch this project with the debugger attached");
 

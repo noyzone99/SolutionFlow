@@ -29,6 +29,7 @@ namespace SolutionRunner.ToolWindows.ViewModels
         public IAsyncRelayCommand TryActivateProjectCommand { get; }
         public IRelayCommand MoveProjectUpCommand { get; }
         public IRelayCommand MoveProjectDownCommand { get; }
+        public IRelayCommand ToggleProjectVisibilityCommand { get; }
         private Task pollProcessesTask;
         private CancellationTokenSource processStatusCheckCancellationTokenSource;
         private readonly SolutionRunnerWindowControlViewModel runner;
@@ -84,6 +85,12 @@ namespace SolutionRunner.ToolWindows.ViewModels
             TryActivateProjectCommand = new AsyncRelayCommand(TryActivateProjectAsync);
             MoveProjectUpCommand = runner.CreateMoveCommand(this, -1);
             MoveProjectDownCommand = runner.CreateMoveCommand(this, 1);
+            ToggleProjectVisibilityCommand = new RelayCommand(() =>
+            {
+                ThreadHelper.ThrowIfNotOnUIThread();
+                if (!disposed && runner.CanSelectSequenceProfile)
+                    ProjectItem.IsHidden = !ProjectItem.IsHidden;
+            }, () => !disposed && runner.CanSelectSequenceProfile);
         }
 
         private bool CanOperate => !disposed && runner.CanOperateProjects;
