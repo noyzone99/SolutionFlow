@@ -86,7 +86,7 @@ namespace SolutionRunner.ToolWindows.Models
         }
 
         public bool CanIncludeInSequence => !IsHidden;
-        public ImageMoniker VisibilityIcon => IsHidden ? KnownMonikers.StatusHidden : KnownMonikers.Visible;
+        public ImageMoniker VisibilityIcon => IsHidden ? KnownMonikers.Visible : KnownMonikers.CloakOrHide;
         public string VisibilityAction => IsHidden ? "Show project in this profile" : "Hide project in this profile";
 
         private bool launchWithDebugger;
