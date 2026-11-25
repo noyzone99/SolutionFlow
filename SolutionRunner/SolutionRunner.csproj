@@ -45,11 +45,11 @@
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="Options\General.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Commands\SolutionRunnerWindowCommand.cs" />
     <Compile Include="ToolWindows\Models\StartupProject.cs" />
     <Compile Include="ToolWindows\Services\StartupProjectsManager.cs" />
+    <Compile Include="ToolWindows\Services\ProjectProcesses.cs" />
     <Compile Include="SolutionRunnerPackage.cs" />
     <Compile Include="source.extension.cs">
       <AutoGen>True</AutoGen>
@@ -67,10 +67,10 @@
     <Compile Include="ToolWindows\Views\ProjectItemControl.xaml.cs">
       <DependentUpon>ProjectItemControl.xaml</DependentUpon>
     </Compile>
+    <Compile Include="ToolWindows\Views\VisualStudioControls.cs" />
     <Compile Include="ToolWindows\Views\SolutionRunnerWindowControl.xaml.cs">
       <DependentUpon>SolutionRunnerWindowControl.xaml</DependentUpon>
     </Compile>
-    <Compile Include="ToolWindows\WindowHelper.cs" />
     <Compile Include="VersionChecker.cs" />
     <Compile Include="VSCommandTable.cs">
       <AutoGen>True</AutoGen>
@@ -84,8 +84,6 @@
       <IncludeInVSIX>true</IncludeInVSIX>
     </Content>
     <Content Include="Resources\SmallIcon.png" />
-    <Resource Include="ToolWindows\Resources\Images\masswagger-logo.png" />
-    <Resource Include="ToolWindows\Resources\Images\swagger-logo.png" />
     <None Include="source.extension.vsixmanifest">
       <SubType>Designer</SubType>
       <Generator>VsixManifestGenerator</Generator>
@@ -106,14 +104,14 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="ToolWindows\SolutionRunnerWindow.cs" />
-    <Resource Include="ToolWindows\Styles\SharedResources.xaml">
+    <Page Include="ToolWindows\Styles\SharedResources.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
-    </Resource>
-    <Resource Include="ToolWindows\Resources\ContextMenuResource.xaml">
+    </Page>
+    <Page Include="ToolWindows\Resources\ContextMenuResource.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
-    </Resource>
+    </Page>
     <Page Include="ToolWindows\Views\DotCircleSpinnerControl.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>

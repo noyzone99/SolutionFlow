@@ -20,7 +20,7 @@
                                             Color="Black" 
                                             Opacity="0.6"/>
                             </Border.Effect>
-                            <Border BorderBrush="{TemplateBinding BorderBrush}"
+                            <Border CornerRadius="5" BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 Background="{TemplateBinding Background}"
                                 Padding="{TemplateBinding Padding}">

@@ -5,5 +5,9 @@
         public string SolutionName { get; set; }
         public string ProjectFullPath { get; set; }
         public RunType RunType { get; set; }
+        public bool? LaunchWithDebugger { get; set; }
+        public string LaunchProfileName { get; set; }
+        public int DelayMilliseconds { get; set; }
+        internal string DelayText { get; set; }
     }
 }

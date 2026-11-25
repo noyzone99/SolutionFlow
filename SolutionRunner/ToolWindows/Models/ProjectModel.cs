@@ -1,4 +1,8 @@
 ﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.VisualStudio.Imaging.Interop;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 
 namespace SolutionRunner.ToolWindows.Models
 {
@@ -12,37 +16,143 @@ namespace SolutionRunner.ToolWindows.Models
         }
 
         public Project SolutionProject { get; set; }
+        public ImageMoniker Icon { get; set; }
+        public bool IsLaunchable { get; set; }
+        public bool IsStopped => !IsRunning;
+        public bool CanEditSettings => IsStopped && !IsStartingOrStopping;
+        public bool ShowAttach => IsRunning && !IsDebugging;
+        public bool ShowDetach => IsRunning && IsDebugging;
 
-        private RunType projectRunType;
-        public RunType ProjectRunType
+        private IReadOnlyList<LaunchProfile> launchProfiles = [];
+        public IReadOnlyList<LaunchProfile> LaunchProfiles => launchProfiles;
+        public bool HasLaunchProfiles => launchProfiles.Count > 0;
+
+        private LaunchProfile selectedProfile;
+        public LaunchProfile SelectedProfile
         {
-            get => projectRunType;
+            get => selectedProfile;
             set
             {
-                if (SetProperty(ref projectRunType, value))
-                    OnPropertyChanged(nameof(IsChecked));
+                if (value != null && SetProperty(ref selectedProfile, value))
+                    LaunchProfileName = value.Name;
             }
+        }
+
+        private string launchProfileName;
+        internal string LaunchProfileName
+        {
+            get => launchProfileName;
+            set => SetProperty(ref launchProfileName, value);
+        }
+
+        internal void SetLaunchProfiles(IReadOnlyList<LaunchProfile> profiles)
+        {
+            if (LaunchProfiles.Select(profile => profile.Name).SequenceEqual(profiles.Select(profile => profile.Name)))
+                return;
+
+            var selection = profiles.FirstOrDefault(profile => profile.Name == LaunchProfileName)
+                ?? profiles.FirstOrDefault();
+            launchProfiles = profiles;
+            OnPropertyChanged(nameof(LaunchProfiles));
+            SetProperty(ref selectedProfile, selection, nameof(SelectedProfile));
+            OnPropertyChanged(nameof(HasLaunchProfiles));
+        }
+
+        private bool includeInStartup;
+        public bool IncludeInStartup
+        {
+            get => includeInStartup;
+            set => SetProperty(ref includeInStartup, value);
+        }
+
+        private bool launchWithDebugger;
+        public bool LaunchWithDebugger
+        {
+            get => launchWithDebugger;
+            set => SetProperty(ref launchWithDebugger, value);
+        }
+
+        private int delayMilliseconds;
+        public int DelayMilliseconds
+        {
+            get => delayMilliseconds;
+            set
+            {
+                if (value < 0)
+                    throw new ArgumentOutOfRangeException(nameof(value), "Enter a delay of zero or more milliseconds.");
+
+                SetProperty(ref delayMilliseconds, value);
+            }
+        }
+
+        private string delayText;
+        public string DelayText
+        {
+            get => delayText ?? DelayMilliseconds.ToString(CultureInfo.InvariantCulture);
+            set
+            {
+                if (SetProperty(ref delayText, value ?? string.Empty) && TryReadDelay(out int milliseconds))
+                    DelayMilliseconds = milliseconds;
+            }
+        }
+
+        internal bool TryReadDelay(out int milliseconds) =>
+            int.TryParse(DelayText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out milliseconds);
+
+        internal void ApplyStartupSettings(StartupProject settings)
+        {
+            var previousDelay = DelayText;
+            IncludeInStartup = settings != null && settings.RunType != RunType.None;
+            LaunchWithDebugger = settings?.LaunchWithDebugger ?? (settings?.RunType == RunType.Debug);
+            DelayMilliseconds = Math.Max(0, settings?.DelayMilliseconds ?? 0);
+            delayText = settings?.DelayText;
+            if (previousDelay != DelayText)
+                OnPropertyChanged(nameof(DelayText));
+            LaunchProfileName = settings?.LaunchProfileName;
+            var selection = LaunchProfiles.FirstOrDefault(profile => profile.Name == LaunchProfileName)
+                ?? LaunchProfiles.FirstOrDefault();
+            SetProperty(ref selectedProfile, selection, nameof(SelectedProfile));
         }
 
         private bool isStartingOrStopping;
         public bool IsStartingOrStopping
         {
             get => isStartingOrStopping;
-            set => SetProperty(ref isStartingOrStopping, value);
+            set
+            {
+                if (SetProperty(ref isStartingOrStopping, value))
+                    OnPropertyChanged(nameof(CanEditSettings));
+            }
         }
 
         private bool isRunning;
         public bool IsRunning
         {
             get => isRunning;
-            set => SetProperty(ref isRunning, value);
+            set
+            {
+                if (SetProperty(ref isRunning, value))
+                {
+                    OnPropertyChanged(nameof(IsStopped));
+                    OnPropertyChanged(nameof(CanEditSettings));
+                    OnPropertyChanged(nameof(ShowAttach));
+                    OnPropertyChanged(nameof(ShowDetach));
+                }
+            }
         }
 
         private bool isDebugging;
         public bool IsDebugging
         {
             get => isDebugging;
-            set => SetProperty(ref isDebugging, value);
+            set
+            {
+                if (SetProperty(ref isDebugging, value))
+                {
+                    OnPropertyChanged(nameof(ShowAttach));
+                    OnPropertyChanged(nameof(ShowDetach));
+                }
+            }
         }
 
         private bool haveBuildError;
@@ -67,30 +177,26 @@ namespace SolutionRunner.ToolWindows.Models
         }
         public OutputWindowPane Output { get; set; }
 
-        public bool? IsChecked
+        public StartupProject ToStartupProject()
         {
-            get => ProjectRunType switch
+            var mode = LaunchWithDebugger ? RunType.Debug : RunType.Run;
+            bool validDelay = TryReadDelay(out int delay);
+            return new StartupProject
             {
-                RunType.None => false,
-                RunType.Run => true,
-                RunType.Debug => null,
-                _ => false
+                ProjectFullPath = SolutionProject.FullPath,
+                RunType = IncludeInStartup ? mode : RunType.None,
+                LaunchWithDebugger = LaunchWithDebugger,
+                LaunchProfileName = LaunchProfileName,
+                DelayMilliseconds = validDelay ? delay : DelayMilliseconds,
+                DelayText = validDelay ? null : DelayText
             };
-            set
-            {
-                ProjectRunType = value switch
-                {
-                    true => RunType.Run,
-                    false => RunType.None,
-                    null => RunType.Debug
-                };
-            }
         }
+    }
 
-        public StartupProject ToStartupProject() => new()
-        {
-            ProjectFullPath = SolutionProject.FullPath,
-            RunType = ProjectRunType
-        };
+    public sealed class LaunchProfile(string name)
+    {
+        public string Name { get; } = name;
+        public string DisplayName => Name ?? "VS active";
+        public string Description => Name ?? "Use the active launch profile in Visual Studio";
     }
 }

@@ -1,25 +1,11 @@
-﻿<UserControl x:Class="SolutionRunner.ToolWindows.Views.ProjectItemControl"
+<UserControl x:Class="SolutionRunner.ToolWindows.Views.ProjectItemControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:imaging="clr-namespace:Microsoft.VisualStudio.Imaging;assembly=Microsoft.VisualStudio.Imaging"
              xmlns:imagecatalog="clr-namespace:Microsoft.VisualStudio.Imaging;assembly=Microsoft.VisualStudio.ImageCatalog"
-             xmlns:theming="clr-namespace:Microsoft.VisualStudio.PlatformUI;assembly=Microsoft.VisualStudio.Imaging"
-             xmlns:util="clr-namespace:Microsoft.VisualStudio.PlatformUI;assembly=Microsoft.VisualStudio.Utilities"
-             xmlns:toolkit="clr-namespace:Community.VisualStudio.Toolkit;assembly=Community.VisualStudio.Toolkit"         
-             xmlns:vsshell="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0"
              xmlns:platformUI="clr-namespace:Microsoft.VisualStudio.PlatformUI;assembly=Microsoft.VisualStudio.Shell.15.0"
              xmlns:local="clr-namespace:SolutionRunner.ToolWindows"
-             xmlns:ViewModels="clr-namespace:SolutionRunner.ToolWindows.ViewModels"
-             xmlns:Views="clr-namespace:SolutionRunner.ToolWindows.Views"
-             xmlns:sys="clr-namespace:System;assembly=mscorlib"
-             toolkit:Themes.UseVsTheme="True"
-             mc:Ignorable="d"
-             d:DesignWidth="350"
-             x:Name="ProjectItemControlDesign"
-             Background="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}"
-             Foreground="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}">
+             xmlns:views="clr-namespace:SolutionRunner.ToolWindows.Views">
 
     <UserControl.Resources>
         <ResourceDictionary>
@@ -27,351 +13,95 @@
                 <ResourceDictionary Source="pack://application:,,,/SolutionRunner;component/ToolWindows/Styles/SharedResources.xaml" />
                 <ResourceDictionary Source="pack://application:,,,/SolutionRunner;component/ToolWindows/Resources/ContextMenuResource.xaml" />
             </ResourceDictionary.MergedDictionaries>
-            
-            <Style x:Key="ReusableButtonStyle" TargetType="Button">
-                <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:TreeViewColors.SelectedItemInactiveBrushKey}}" />
-                <Setter Property="BorderBrush" Value="Transparent" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" 
-                 BorderThickness="{TemplateBinding BorderThickness}" Padding="2">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-                <Style.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True">
-                        <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.CommandBarBorderBrushKey}}" />
-                        <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.CommandBarMouseOverBackgroundGradientBrushKey}}" />
-                    </Trigger>
-                    <Trigger Property="IsPressed" Value="True">
-                        <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.CommandBarMouseDownBackgroundGradientBrushKey}}" />
-                    </Trigger>
-                    <Trigger Property="IsEnabled" Value="False">
-                        <Setter Property="Opacity" Value="0.5" />
-                    </Trigger>
-                </Style.Triggers>
-            </Style>
-
-            <Style x:Key="CustomVSThemedMenuItemStyle" TargetType="MenuItem">
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="MenuItem">
-                            <Border x:Name="Border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                    BorderThickness="{TemplateBinding BorderThickness}">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" SharedSizeGroup="Icon"/>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" SharedSizeGroup="Shortcut"/>
-                                        <ColumnDefinition Width="13"/>
-                                    </Grid.ColumnDefinitions>
-                                    <ContentPresenter x:Name="Icon" ContentSource="Icon" Margin="2,2,10,2" VerticalAlignment="Center" Opacity="1"/>
-                                    <ContentPresenter x:Name="HeaderHost" ContentSource="Header" Grid.Column="1" 
-                                        Margin="{TemplateBinding Padding}" RecognizesAccessKey="True" VerticalAlignment="Center"/>
-                                    <ContentPresenter x:Name="InputGestureText" ContentSource="InputGestureText" Grid.Column="2" 
-                                        Margin="8,0,8,0" VerticalAlignment="Center"/>
-                                </Grid>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsHighlighted" Value="true">
-                                    <Setter Property="Background" TargetName="Border"
-                                            Value="{DynamicResource {x:Static vsshell:VsBrushes.CommandBarMouseOverBackgroundGradientKey}}"/>
-                                    <Setter Property="BorderBrush" TargetName="Border" 
-                                            Value="{DynamicResource {x:Static vsshell:VsBrushes.CommandBarBorderKey}}"/>
-                                </Trigger>
-                                <Trigger Property="IsEnabled" Value="false">
-                                    <Setter Property="Foreground" Value="{DynamicResource {x:Static vsshell:VsBrushes.CommandBarTextInactiveKey}}"/>
-                                    <Setter Property="Opacity" TargetName="Icon" Value="0.5"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
 
-    <d:UserControl.DataContext>
-        <ViewModels:ProjectItemControlViewModel/>
-    </d:UserControl.DataContext>
+    <Border BorderThickness="0,0,0,1"
+            BorderBrush="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBorderBrushKey}}">
+        <Grid Background="Transparent" AutomationProperties.Name="{Binding ProjectItem.ProjectName}">
+            <Grid.ContextMenu>
+                <ContextMenu Style="{StaticResource VSThemedContextMenuStyle}"
+                             DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                    <MenuItem Header="Start" Command="{Binding StartProjectCommand}" Style="{StaticResource VSThemedMenuItemStyle}"
+                              Visibility="{Binding ProjectItem.IsStopped, Converter={StaticResource BooleanToVisibility}}" />
+                    <MenuItem Header="Stop" Command="{Binding StopProjectCommand}" Style="{StaticResource VSThemedMenuItemStyle}"
+                              Visibility="{Binding ProjectItem.IsRunning, Converter={StaticResource BooleanToVisibility}}" />
+                    <MenuItem Header="Attach debugger" Command="{Binding AttachProjectCommand}" Style="{StaticResource VSThemedMenuItemStyle}"
+                              Visibility="{Binding ProjectItem.ShowAttach, Converter={StaticResource BooleanToVisibility}}" />
+                    <MenuItem Header="Detach debugger" Command="{Binding DetachProjectCommand}" Style="{StaticResource VSThemedMenuItemStyle}"
+                              Visibility="{Binding ProjectItem.ShowDetach, Converter={StaticResource BooleanToVisibility}}" />
+                    <MenuItem Header="Restart" Command="{Binding RestartProjectCommand}" Style="{StaticResource VSThemedMenuItemStyle}"
+                              Visibility="{Binding ProjectItem.IsRunning, Converter={StaticResource BooleanToVisibility}}" />
+                    <Separator Style="{StaticResource VSThemedSeparatorStyle}" />
+                    <MenuItem Header="Move up" Command="{Binding MoveProjectUpCommand}" Style="{StaticResource VSThemedMenuItemStyle}" />
+                    <MenuItem Header="Move down" Command="{Binding MoveProjectDownCommand}" Style="{StaticResource VSThemedMenuItemStyle}" />
+                </ContextMenu>
+            </Grid.ContextMenu>
 
-    <Grid MinHeight="26" local:MouseBehavior.Command="{Binding TryActivateProjectCommand}">
-        <Grid.Style>
-            <Style TargetType="Grid">
-                <Setter Property="Background" Value="{Binding Background, ElementName=ProjectItemControlDesign}" />
-                <Style.Triggers>
-                    <MultiTrigger>
-                        <MultiTrigger.Conditions>
-                            <Condition Property="IsMouseOver" Value="True" />
-                            <Condition Property="ContextMenu.IsOpen" Value="False" />
-                        </MultiTrigger.Conditions>
-                        <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:TreeViewColors.SelectedItemInactiveBrushKey}}" />
-                    </MultiTrigger>
-                    <DataTrigger Binding="{Binding ContextMenu.IsOpen, RelativeSource={RelativeSource Self}}" Value="True">
-                        <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:TreeViewColors.SelectedItemInactiveBrushKey}}" />
-                    </DataTrigger>
-                </Style.Triggers>
-            </Style>
-        </Grid.Style>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="3" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
 
-        <Grid.ContextMenu>
-            <ContextMenu x:Name="MainContextMenu" Style="{StaticResource VSThemedContextMenuStyle}">
-                <MenuItem Header="Start" Command="{Binding StartProjectCommand}" Style="{StaticResource CustomVSThemedMenuItemStyle}">
-                    <MenuItem.Icon>
-                        <imaging:CrispImage Width="16" Height="16" Moniker="{x:Static imagecatalog:KnownMonikers.Run}"
-                                            theming:ImageThemingUtilities.ImageBackgroundColor="{Binding Background, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BrushToColorConverter}}"/>
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="Stop" Command="{Binding StopProjectCommand}" Style="{StaticResource CustomVSThemedMenuItemStyle}">
-                    <MenuItem.Icon>
-                        <imaging:CrispImage Width="16" Height="16" Moniker="{x:Static imagecatalog:KnownMonikers.Stop}"
-                                            theming:ImageThemingUtilities.ImageBackgroundColor="{Binding Background, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BrushToColorConverter}}"/>
-                    </MenuItem.Icon>
-                </MenuItem>
-                <Separator Style="{StaticResource VSThemedSeparatorStyle}"/>
-                <MenuItem Header="Attach" Command="{Binding AttachProjectCommand}" Style="{StaticResource CustomVSThemedMenuItemStyle}">
-                    <MenuItem.Icon>
-                        <imaging:CrispImage Width="16" Height="16" Moniker="{x:Static imagecatalog:KnownMonikers.Online}"
-                                            theming:ImageThemingUtilities.ImageBackgroundColor="{Binding Background, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BrushToColorConverter}}"/>
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="Detach" Command="{Binding DetachProjectCommand}" Style="{StaticResource CustomVSThemedMenuItemStyle}">
-                    <MenuItem.Icon>
-                        <imaging:CrispImage Width="16" Height="16" Moniker="{x:Static imagecatalog:KnownMonikers.Disconnect}"
-                                            theming:ImageThemingUtilities.ImageBackgroundColor="{Binding Background, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BrushToColorConverter}}"/>
-                    </MenuItem.Icon>
-                </MenuItem>
-                <Separator Style="{StaticResource VSThemedSeparatorStyle}"/>
-                <MenuItem Header="Show Process" Command="{Binding ShowProcessCommand}" Style="{StaticResource CustomVSThemedMenuItemStyle}">
-                    <MenuItem.Icon>
-                        <imaging:CrispImage Width="16" Height="16" Moniker="{x:Static imagecatalog:KnownMonikers.JSHubApplication}"
-                                            theming:ImageThemingUtilities.ImageBackgroundColor="{Binding Background, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BrushToColorConverter}}"/>
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="Open Swagger" Command="{Binding OpenSwaggerCommand}" Style="{StaticResource CustomVSThemedMenuItemStyle}">
-                    <MenuItem.Icon>
-                        <Image Width="16" Height="16" Source="{DynamicResource SwaggerImage}" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="Open Masswagger" Command="{Binding OpenMasswaggerCommand}" Style="{StaticResource CustomVSThemedMenuItemStyle}">
-                    <MenuItem.Icon>
-                        <Image Width="16" Height="16" Source="{DynamicResource MasswaggerImage}" />
-                    </MenuItem.Icon>
-                </MenuItem>
-            </ContextMenu>
-        </Grid.ContextMenu>
+            <Border Background="{DynamicResource {x:Static platformUI:EnvironmentColors.AccentMediumBrushKey}}"
+                    Visibility="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}, Converter={StaticResource BooleanToVisibility}}" />
 
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="18"/>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="Auto"/>
-            <ColumnDefinition Width="Auto"/>
-            <ColumnDefinition Width="Auto"/>
-            <ColumnDefinition Width="Auto"/>
-        </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="1" Margin="4,3,6,3" VerticalAlignment="Center">
+                <ContentPresenter x:Name="MoveUpHost" />
+                <ContentPresenter x:Name="MoveDownHost" Margin="0,2,0,0" />
+            </StackPanel>
 
-        <StackPanel Grid.Column="0" VerticalAlignment="Center">
-            <StackPanel.Style>
-                <Style TargetType="StackPanel">
-                    <Setter Property="Visibility" Value="Visible" />
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding ProjectItem.IsStartingOrStopping}" Value="True">
-                            <Setter Property="Visibility" Value="Visible" />
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding ProjectItem.IsStartingOrStopping}" Value="False">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </StackPanel.Style>
+            <StackPanel Grid.Column="2" Margin="0,3,7,3" VerticalAlignment="Center">
+                <DockPanel MinHeight="21">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="3,0,0,0">
+                        <views:DotCircleSpinnerControl Width="13" Height="13" VerticalAlignment="Center"
+                            ToolTip="Starting or stopping"
+                            Visibility="{Binding ProjectItem.IsStartingOrStopping, Converter={StaticResource BooleanToVisibility}}" />
+                        <imaging:CrispImage Moniker="{x:Static imagecatalog:KnownMonikers.StatusError}" ToolTip="Build failed"
+                            Visibility="{Binding ProjectItem.HaveBuildError, Converter={StaticResource BooleanToVisibility}}" />
+                        <ContentPresenter x:Name="StartHost" Visibility="{Binding ProjectItem.IsStopped, Converter={StaticResource BooleanToVisibility}}" />
+                        <StackPanel Orientation="Horizontal" Visibility="{Binding ProjectItem.IsRunning, Converter={StaticResource BooleanToVisibility}}">
+                            <ContentPresenter x:Name="StopHost" />
+                            <ContentPresenter x:Name="AttachHost" Visibility="{Binding ProjectItem.ShowAttach, Converter={StaticResource BooleanToVisibility}}" />
+                            <ContentPresenter x:Name="DetachHost" Visibility="{Binding ProjectItem.ShowDetach, Converter={StaticResource BooleanToVisibility}}" />
+                            <ContentPresenter x:Name="RestartHost" />
+                        </StackPanel>
+                    </StackPanel>
+                    <imaging:CrispImage DockPanel.Dock="Left" Moniker="{Binding ProjectItem.Icon}" Margin="0,0,4,0" />
+                    <TextBlock Text="{Binding ProjectItem.ProjectName}" ToolTip="{Binding ProjectItem.ProjectName}"
+                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                               local:MouseBehavior.Command="{Binding TryActivateProjectCommand}" />
+                </DockPanel>
 
-            <Views:DotCircleSpinnerControl />
-        </StackPanel>
+                <Grid Margin="0,1,0,0" IsEnabled="{Binding ProjectItem.CanEditSettings}"
+                      Visibility="{Binding ProjectItem.IsLaunchable, Converter={StaticResource BooleanToVisibility}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" MaxWidth="125" />
+                    </Grid.ColumnDefinitions>
 
-        <imaging:CrispImage Grid.Column="0" Margin="5,0,0,0" Width="14" Height="14">
-            <imaging:CrispImage.Style>
-                <Style TargetType="imaging:CrispImage">
-                    <Setter Property="Moniker" Value="{x:Static imagecatalog:KnownMonikers.RunOutlineNoColor}" />
-                    <Setter Property="theming:ImageThemingUtilities.ImageBackgroundColor" Value="{Binding Background, ElementName=SolutionRunnerWindow, Converter={StaticResource BrushToColorConverter}}" />
-                    <Setter Property="Visibility" Value="Visible" />
-                    <Setter Property="ToolTip" Value="{x:Null}" />
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding ProjectItem.IsRunning}" Value="True">
-                            <Setter Property="Moniker" Value="{x:Static imagecatalog:KnownMonikers.RunOutline}" />
-                            <Setter Property="ToolTip" Value="Running" />
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding ProjectItem.IsDebugging}" Value="True">
-                            <Setter Property="Moniker" Value="{x:Static imagecatalog:KnownMonikers.Run}" />
-                            <Setter Property="ToolTip" Value="Debugging" />
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding ProjectItem.HaveBuildError}" Value="True">
-                            <Setter Property="Moniker" Value="{x:Static imagecatalog:KnownMonikers.RunFailedTest}" />
-                            <Setter Property="ToolTip" Value="Build Faild" />
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding ProjectItem.IsStartingOrStopping}" Value="True">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding ProjectItem.IsStartingOrStopping}" Value="False">
-                            <Setter Property="Visibility" Value="Visible" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </imaging:CrispImage.Style>
-        </imaging:CrispImage>
+                    <ContentPresenter x:Name="IncludeHost" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="Delay" Margin="3,0,6,0" VerticalAlignment="Center"
+                               ToolTip="Delay before launching this project in the sequence" />
+                    <Grid Grid.Column="2" MinWidth="55">
+                        <ContentPresenter x:Name="DelayHost" />
+                        <TextBlock Text="ms" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"
+                                   Opacity="0.7" IsHitTestVisible="False" />
+                    </Grid>
 
-        <StackPanel Grid.Column="1" HorizontalAlignment="Left" Margin="5,5,15,5">
-            <TextBlock Text="{Binding ProjectItem.ProjectName}" 
-               ToolTip="{Binding ProjectItem.SolutionProject.FullPath}"
-               VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
-                <TextBlock.Style>
-                    <Style TargetType="TextBlock">
-                        <Setter Property="FontWeight" Value="SemiBold" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding ProjectItem.IsChecked}" Value="False">
-                                <Setter Property="FontWeight" Value="Normal" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding ProjectItem.IsRunning}" Value="True">
-                                <Setter Property="Foreground" Value="Green" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding ProjectItem.HaveBuildError}" Value="True">
-                                <Setter Property="Foreground" Value="Red" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding ProjectItem.IsStartingOrStopping}" Value="True">
-                                <Setter Property="Foreground" Value="Gray" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </TextBlock.Style>
-            </TextBlock>
-        </StackPanel>
-
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="5,0" VerticalAlignment="Center">
-            <StackPanel.Style>
-                <Style TargetType="StackPanel">
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding ProjectItem.NumberOfErrors}" Value="0">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </StackPanel.Style>
-            <imaging:CrispImage Width="12" Height="12" Moniker="{x:Static imagecatalog:KnownMonikers.StatusError}"
-                                theming:ImageThemingUtilities.ImageBackgroundColor="{Binding Background, ElementName=SolutionRunnerWindow, Converter={StaticResource BrushToColorConverter}}"/>
-            <TextBlock Text="{Binding ProjectItem.NumberOfErrors}" FontSize="11" Margin="3,0,0,0" />
-        </StackPanel>
-
-        <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="5,0" VerticalAlignment="Center">
-            <StackPanel.Style>
-                <Style TargetType="StackPanel">
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding ProjectItem.NumberOfWarnings}" Value="0">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </StackPanel.Style>
-            <imaging:CrispImage Width="12" Height="12" Moniker="{x:Static imagecatalog:KnownMonikers.StatusWarning}"
-                                theming:ImageThemingUtilities.ImageBackgroundColor="{Binding Background, ElementName=SolutionRunnerWindow, Converter={StaticResource BrushToColorConverter}}"/>
-            <TextBlock Text="{Binding ProjectItem.NumberOfWarnings}" FontSize="11" Margin="3,0,0,0" />
-        </StackPanel>
-
-        <CheckBox Grid.Column="4" Margin="5,0" Width="58" IsThreeState="True" VerticalContentAlignment="Center"
-                  IsChecked="{Binding ProjectItem.IsChecked}">
-            <CheckBox.Content>
-                <TextBlock Text="{Binding ProjectItem.ProjectRunType}" />
-            </CheckBox.Content>
-        </CheckBox>
-
-        <StackPanel Grid.Column="5" Orientation="Horizontal" Margin="5,0" VerticalAlignment="Center">
-            <StackPanel.Style>
-                <Style TargetType="StackPanel">
-                    <Setter Property="Visibility" Value="Hidden" />
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=
-                               Grid, AncestorLevel=1}}" Value="True">
-                            <Setter Property="Visibility" Value="Visible" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </StackPanel.Style>
-
-            <Button x:Name="StartProjectButton" Command="{Binding StartProjectCommand}" ToolTip="Start Project">
-                <Button.Style>
-                    <Style TargetType="Button" BasedOn="{StaticResource ReusableButtonStyle}">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding ProjectItem.IsRunning}" Value="False">
-                                <Setter Property="Visibility" Value="Visible" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Button.Style>
-                
-                <imaging:CrispImage Width="14" Height="14" Moniker="{x:Static imagecatalog:KnownMonikers.Run}"
-                                    theming:ImageThemingUtilities.ImageBackgroundColor="{Binding Background, ElementName=StartProjectButton, Converter={StaticResource BrushToColorConverter}}"/>
-            </Button>
-
-            <Button x:Name="RestartProjectButton" Command="{Binding RestartProjectCommand}" ToolTip="Restart Project">
-                <Button.Style>
-                    <Style TargetType="Button" BasedOn="{StaticResource ReusableButtonStyle}">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding ProjectItem.IsRunning}" Value="True">
-                                <Setter Property="Visibility" Value="Visible" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Button.Style>
-
-                <imaging:CrispImage Width="14" Height="14" Moniker="{x:Static imagecatalog:KnownMonikers.Restart}"
-                                    theming:ImageThemingUtilities.ImageBackgroundColor="{Binding Background, ElementName=RestartProjectButton, Converter={StaticResource BrushToColorConverter}}"/>
-            </Button>
-
-            <Button x:Name="AttachProjectButton" Command="{Binding AttachProjectCommand}" ToolTip="Attach Project">
-                <Button.Style>
-                    <Style TargetType="Button" BasedOn="{StaticResource ReusableButtonStyle}">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding ProjectItem.IsDebugging}" Value="False">
-                                <Setter Property="Visibility" Value="Visible" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Button.Style>
-
-                <imaging:CrispImage Width="14" Height="14" Moniker="{x:Static imagecatalog:KnownMonikers.Online}"
-                                   theming:ImageThemingUtilities.ImageBackgroundColor="{Binding Background, ElementName=AttachProjectButton, Converter={StaticResource BrushToColorConverter}}"/>
-            </Button>
-
-            <Button x:Name="DetachProjectButton" Command="{Binding DetachProjectCommand}" ToolTip="Detach Project">
-                <Button.Style>
-                    <Style TargetType="Button" BasedOn="{StaticResource ReusableButtonStyle}">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding ProjectItem.IsDebugging}" Value="True">
-                                <Setter Property="Visibility" Value="Visible" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Button.Style>
-
-                <imaging:CrispImage Width="14" Height="14" Moniker="{x:Static imagecatalog:KnownMonikers.Disconnect}"
-                                   theming:ImageThemingUtilities.ImageBackgroundColor="{Binding Background, ElementName=DetachProjectButton, Converter={StaticResource BrushToColorConverter}}"/>
-            </Button>
-
-            <Button x:Name="StopProjectButton" Command="{Binding StopProjectCommand}" Style="{StaticResource ReusableButtonStyle}" ToolTip="Stop Project">
-                <imaging:CrispImage Width="14" Height="14" Moniker="{x:Static imagecatalog:KnownMonikers.Stop}"
-                                    theming:ImageThemingUtilities.ImageBackgroundColor="{Binding Background, ElementName=StopProjectButton, Converter={StaticResource BrushToColorConverter}}"/>
-            </Button>
-
-            <Button x:Name="ShowProcessButton" Command="{Binding ShowProcessCommand}" Style="{StaticResource ReusableButtonStyle}" ToolTip="Show Process">
-                <imaging:CrispImage Width="14" Height="14" Moniker="{x:Static imagecatalog:KnownMonikers.JSHubApplication}"
-                                theming:ImageThemingUtilities.ImageBackgroundColor="{Binding Background, ElementName=ShowProcessButton, Converter={StaticResource BrushToColorConverter}}"/>
-            </Button>
-        </StackPanel>
-
-    </Grid>
+                    <ContentPresenter x:Name="DebugHost" Grid.Row="1" Margin="0,2,0,0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="Profile" Margin="3,2,6,0" VerticalAlignment="Center"
+                               Visibility="{Binding ProjectItem.HasLaunchProfiles, Converter={StaticResource BooleanToVisibility}}" />
+                    <ContentPresenter x:Name="ProfileHost" Grid.Row="1" Grid.Column="2" Margin="0,2,0,0" MinWidth="42"
+                                      Visibility="{Binding ProjectItem.HasLaunchProfiles, Converter={StaticResource BooleanToVisibility}}" />
+                </Grid>
+            </StackPanel>
+        </Grid>
+    </Border>
 </UserControl>

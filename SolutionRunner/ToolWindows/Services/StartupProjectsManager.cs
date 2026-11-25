@@ -1,12 +1,9 @@
-﻿using Microsoft.VisualStudio.Settings;
+using Microsoft.VisualStudio.Settings;
 using Microsoft.VisualStudio.Shell.Settings;
 using Newtonsoft.Json;
 using SolutionRunner.ToolWindows.Models;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace SolutionRunner.ToolWindows.Services
 {
@@ -22,50 +19,38 @@ namespace SolutionRunner.ToolWindows.Services
             settingsStore = shellSettingsManager.GetWritableSettingsStore(SettingsScope.UserSettings);
 
             if (!settingsStore.CollectionExists(CollectionPath))
-            {
                 settingsStore.CreateCollection(CollectionPath);
-            }
         }
 
-        public async Task UpdateStartupProjectAsync(StartupProject startupProject, CancellationToken cancellationToken)
+        public List<StartupProject> LoadStartupProjects(string solutionPath)
         {
-            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
-            var solutionName = GetSolutionFullPath();
-
-            List<StartupProject> projects = await LoadStartupProjectsAsync(cancellationToken);
-
-            projects.RemoveAll(s => string.IsNullOrWhiteSpace(s.SolutionName) ||
-                (s.SolutionName == solutionName && s.ProjectFullPath == startupProject.ProjectFullPath));
-
-            if (startupProject.RunType != RunType.None)
-            {
-                startupProject.SolutionName = solutionName;
-                projects.Add(startupProject);
-            }
-
-            string json = JsonConvert.SerializeObject(projects);
-            settingsStore.SetString(CollectionPath, ListPropertyName, json);
+            ThreadHelper.ThrowIfNotOnUIThread();
+            return ReadSettings().Where(project => IsInSolution(project, solutionPath)).ToList();
         }
 
-        public async Task<List<StartupProject>> LoadStartupProjectsAsync(CancellationToken cancellationToken)
+        public void SaveStartupProjects(string solutionPath, IEnumerable<StartupProject> projects)
         {
-            List<StartupProject> solutionStartupProjects = [];
-            var solutionName = GetSolutionFullPath();
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var orderedProjects = projects.ToList();
+            var paths = new HashSet<string>(orderedProjects.Select(project => project.ProjectFullPath), StringComparer.OrdinalIgnoreCase);
+            foreach (var project in orderedProjects)
+                project.SolutionName = solutionPath;
 
-            if (!string.IsNullOrEmpty(solutionName))
-            {
-                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
-                if (settingsStore.PropertyExists(CollectionPath, ListPropertyName))
-                {
-                    string json = settingsStore.GetString(CollectionPath, ListPropertyName);
-                    solutionStartupProjects = JsonConvert.DeserializeObject<List<StartupProject>>(json).ToList();
-                }
-            }
-
-            return solutionStartupProjects;
+            orderedProjects.AddRange(ReadSettings().Where(project =>
+                !IsInSolution(project, solutionPath) || !paths.Contains(project.ProjectFullPath)));
+            settingsStore.SetString(CollectionPath, ListPropertyName, JsonConvert.SerializeObject(orderedProjects));
         }
 
-        private static string GetSolutionFullPath() =>
-            Directory.GetFiles(Environment.CurrentDirectory, "*.sln").FirstOrDefault();
+        private List<StartupProject> ReadSettings()
+        {
+            if (!settingsStore.PropertyExists(CollectionPath, ListPropertyName))
+                return [];
+
+            var json = settingsStore.GetString(CollectionPath, ListPropertyName);
+            return JsonConvert.DeserializeObject<List<StartupProject>>(json) ?? [];
+        }
+
+        private static bool IsInSolution(StartupProject project, string solutionPath) =>
+            string.Equals(project.SolutionName, solutionPath, StringComparison.OrdinalIgnoreCase);
     }
 }

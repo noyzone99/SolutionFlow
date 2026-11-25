@@ -1,18 +1,21 @@
-﻿using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Input;
 using EnvDTE;
 using EnvDTE80;
+using Microsoft.VisualStudio;
+using Microsoft.VisualStudio.Shell.Interop;
 using Microsoft.VisualStudio.Threading;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SolutionRunner.ToolWindows.Models;
-using SolutionRunner.ToolWindows.Views;
+using SolutionRunner.ToolWindows.Services;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
-using System.Management;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
-using Process = System.Diagnostics.Process;
 
 namespace SolutionRunner.ToolWindows.ViewModels
 {
@@ -23,14 +26,21 @@ namespace SolutionRunner.ToolWindows.ViewModels
         public IAsyncRelayCommand AttachProjectCommand { get; }
         public IAsyncRelayCommand DetachProjectCommand { get; }
         public IAsyncRelayCommand StopProjectCommand { get; }
-        public IAsyncRelayCommand ShowProcessCommand { get; }
         public IAsyncRelayCommand TryActivateProjectCommand { get; }
-        public IRelayCommand OpenSwaggerCommand { get; }
-        public IRelayCommand OpenMasswaggerCommand { get; }
+        public IRelayCommand MoveProjectUpCommand { get; }
+        public IRelayCommand MoveProjectDownCommand { get; }
         private Task pollProcessesTask;
         private CancellationTokenSource processStatusCheckCancellationTokenSource;
+        private readonly SolutionRunnerWindowControlViewModel runner;
+        private volatile ProjectProcesses projectProcesses;
+        private volatile bool awaitingLaunchDetection;
+        private bool disposed;
         public const int normalCheckProcessStatusDelay = 10000;
         public const int fastCheckProcessStatusDelay = 250;
+        private const int launchMonitorTimeoutMilliseconds = 5000;
+        // The ProjectDebugger rule uses this command for the .NET launch-profile menu.
+        private static readonly Guid launchProfileCommandGroup = new("568ABDF7-D522-474D-9EED-34B5E5095BA5");
+        private const uint launchProfileCommandId = 0x100;
         private Community.VisualStudio.Toolkit.OutputWindowPane output = null;
         private NamedPipeClientStream pipeClient = null;
         private readonly string[] logWarnKeywords = ["|warn", "| warn", "|warning", "| warning"];
@@ -43,9 +53,11 @@ namespace SolutionRunner.ToolWindows.ViewModels
             set
             {
                 projectItem = value;
-                processStatusCheckCancellationTokenSource = new();
-                pollProcessesTask = StartCheckProcessStatusAsync(normalCheckProcessStatusDelay,
-                    processStatusCheckCancellationTokenSource.Token);
+                if (value.IsLaunchable)
+                {
+                    projectProcesses = new ProjectProcesses(value.SolutionProject.FullPath, null, null);
+                    ReStartCheckProcessStatus(normalCheckProcessStatusDelay);
+                }
 
                 ProjectItem.PropertyChanged += (_, args) =>
                 {
@@ -53,276 +65,444 @@ namespace SolutionRunner.ToolWindows.ViewModels
                         args.PropertyName == nameof(projectItem.IsDebugging) ||
                         args.PropertyName == nameof(projectItem.IsStartingOrStopping))
                     {
-                        StartProjectCommand.NotifyCanExecuteChanged();
-                        RestartProjectCommand.NotifyCanExecuteChanged();
-                        AttachProjectCommand.NotifyCanExecuteChanged();
-                        DetachProjectCommand.NotifyCanExecuteChanged();
-                        StopProjectCommand.NotifyCanExecuteChanged();
-                        ShowProcessCommand.NotifyCanExecuteChanged();
-                        OpenSwaggerCommand.NotifyCanExecuteChanged();
-                        OpenMasswaggerCommand.NotifyCanExecuteChanged();
+                        NotifyExecutionCommands();
                     }
                 };
             }
         }
 
-        public ProjectItemControlViewModel()
+        internal ProjectItemControlViewModel(SolutionRunnerWindowControlViewModel runner)
         {
-            StartProjectCommand = new AsyncRelayCommand(StartProjectAsync, () => CanStartProject);
-            RestartProjectCommand = new AsyncRelayCommand(RestartProjectAsync, () => CanRestartProject);
-            AttachProjectCommand = new AsyncRelayCommand(AttachProjectAsync, () => CanAttachProject);
-            DetachProjectCommand = new AsyncRelayCommand(DetachProjectAsync, () => CanDetachProject);
-            StopProjectCommand = new AsyncRelayCommand(StopProjectAsync, () => CanStopProject);
-            ShowProcessCommand = new AsyncRelayCommand(ShowProcessAsync, () => CanStopProject);
+            ThreadHelper.ThrowIfNotOnUIThread();
+            this.runner = runner;
+            StartProjectCommand = new AsyncRelayCommand(token => StartProjectAsync(restart: false, token), () => CanStartProject);
+            RestartProjectCommand = new AsyncRelayCommand(token => StartProjectAsync(restart: true, token), () => CanOperate && CanStopProject);
+            AttachProjectCommand = new AsyncRelayCommand(token => ChangeDebuggerAsync(attach: true, token), () => CanOperate && CanStopProject && !ProjectItem.IsDebugging);
+            DetachProjectCommand = new AsyncRelayCommand(token => ChangeDebuggerAsync(attach: false, token), () => CanOperate && CanStopProject && ProjectItem.IsDebugging);
+            StopProjectCommand = new AsyncRelayCommand(StopProjectAsync, () => CanOperate && CanStopProject);
             TryActivateProjectCommand = new AsyncRelayCommand(TryActivateProjectAsync);
-            OpenSwaggerCommand = new RelayCommand(OpenSwagger, () => CanOpenSwagger);
-            OpenMasswaggerCommand = new RelayCommand(OpenMasswagger, () => CanOpenMasswagger);
+            MoveProjectUpCommand = runner.CreateMoveCommand(this, -1);
+            MoveProjectDownCommand = runner.CreateMoveCommand(this, 1);
         }
 
-        public void OpenSwagger()
+        private bool CanOperate => !disposed && runner.CanOperateProjects;
+
+        internal void NotifyExecutionCommands()
         {
-            try
-            {
-                var projectDir = Path.GetDirectoryName(ProjectItem.SolutionProject.FullPath);
-                var launchSettingsPath = Path.Combine(projectDir, "Properties", "launchSettings.json");
-
-                if (File.Exists(launchSettingsPath))
-                {
-                    var jsonContent = File.ReadAllText(launchSettingsPath);
-                    var launchSettings = JObject.Parse(jsonContent);
-                    var applicationUrl = launchSettings["profiles"].First.First["applicationUrl"].ToString();
-                    var baseUrl = applicationUrl.Split(';')[0];
-                    var swaggerUrl = $"{baseUrl.TrimEnd('/')}/swagger";
-
-                    Process.Start(new System.Diagnostics.ProcessStartInfo(swaggerUrl) { UseShellExecute = true });
-                }
-            }
-            catch (Exception)
-            {
-            }
+            StartProjectCommand.NotifyCanExecuteChanged();
+            RestartProjectCommand.NotifyCanExecuteChanged();
+            AttachProjectCommand.NotifyCanExecuteChanged();
+            DetachProjectCommand.NotifyCanExecuteChanged();
+            StopProjectCommand.NotifyCanExecuteChanged();
         }
-        public bool CanOpenSwagger => CanStopProject;
 
-        public void OpenMasswagger()
+        private async Task StartProjectAsync(bool restart, CancellationToken cancellationToken)
         {
-            try
-            {
-                var projectDir = Path.GetDirectoryName(ProjectItem.SolutionProject.FullPath);
-                var launchSettingsPath = Path.Combine(projectDir, "Properties", "launchSettings.json");
-
-                if (File.Exists(launchSettingsPath))
-                {
-                    var jsonContent = File.ReadAllText(launchSettingsPath);
-                    var launchSettings = JObject.Parse(jsonContent);
-                    var applicationUrl = launchSettings["profiles"].First.First["applicationUrl"].ToString();
-                    var baseUrl = applicationUrl.Split(';')[0];
-                    var swaggerUrl = $"{baseUrl.TrimEnd('/')}/masswagger";
-
-                    Process.Start(new System.Diagnostics.ProcessStartInfo(swaggerUrl) { UseShellExecute = true });
-                }
-            }
-            catch (Exception)
-            {
-            }
-        }
-        public bool CanOpenMasswagger => CanStopProject;
-
-        private async Task RestartProjectAsync(CancellationToken cancellationToke)
-        {
-            await StopProjectAsync(cancellationToke);
-            await StartProjectAsync(cancellationToke);
-        }
-        public bool CanRestartProject => ProjectItem != null &&
-            ProjectItem.IsRunning && !ProjectItem.IsStartingOrStopping;
-
-        public async Task StartProjectAsync(CancellationToken cancellationToken)
-        {
-            _ = TryConnectToLoggerNamedPipeAsync(cancellationToken);
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
-            //await output.WriteLineAsync($"starting project");
-            ProjectItem.IsStartingOrStopping = true;
-            ProjectItem.NumberOfErrors = 0;
-            ProjectItem.NumberOfWarnings = 0;
-            var dte = await VS.GetRequiredServiceAsync<DTE, DTE2>();
-            await SolutionRunnerWindowControlViewModel.WaitForBuildStateAsync(dte, cancellationToken);
-
-            bool buildSuccess;
-
-            try
-            {
-                buildSuccess = await ProjectItem.SolutionProject.BuildAsync(BuildAction.Build);
-            }
-            catch (ExternalException)
-            {
-                ProjectItem.IsStartingOrStopping = false;
+            if (!CanOperate || (restart ? !CanStopProject : !CanStartProject))
                 return;
-            }
 
-            ReStartCheckProcessStatus(fastCheckProcessStatusDelay);
-
-            if (buildSuccess)
-            {
-                //await output.WriteLineAsync("build success");
-                ProjectItem.HaveBuildError = false;
-                await SolutionRunnerWindowControlViewModel.WaitForBuildStateAsync(dte, cancellationToken);
-                var solutionSartupProjects = dte.Solution.SolutionBuild.StartupProjects;
-                dte.Solution.SolutionBuild.StartupProjects = new string[] { ProjectItem.SolutionProject.FullPath };
-
-                switch (ProjectItem.ProjectRunType)
-                {
-                    case RunType.Debug:
-                        dte.Solution.SolutionBuild.Debug();
-                        ProjectItem.IsDebugging = true;
-                        break;
-                    default:
-                        dte.Solution.SolutionBuild.Run();
-                        break;
-                }
-
-                _ = Task.Delay(1000, cancellationToken).ContinueWith(async _ =>
-                {
-                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
-
-                    //object singleStartupProject = null;
-                    //if (solutionSartupProjects is object[] startupProjects)
-                    //{
-                    //    singleStartupProject = startupProjects[0];
-                    //}
-
-                    dte.Solution.SolutionBuild.StartupProjects = solutionSartupProjects;
-                }, TaskScheduler.Default);
-
-                // TODO: can we check for idle console so we can do something else?
-                _ = Task.Delay(5000, cancellationToken).ContinueWith(async _ =>
-                {
-                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
-                    ProjectItem.IsStartingOrStopping = false;
-                }, TaskScheduler.Default);
-            }
-            else
-            {
-                //await output.WriteLineAsync("fail to build");
-                ProjectItem.HaveBuildError = true;
-                ProjectItem.IsStartingOrStopping = false;
-            }
-
-            _ = Task.Delay(5000, cancellationToken)
-                .ContinueWith(_ => ReStartCheckProcessStatus(normalCheckProcessStatusDelay), TaskScheduler.Default);
-        }
-        public bool CanStartProject => ProjectItem != null &&
-            !ProjectItem.IsRunning && !ProjectItem.IsStartingOrStopping;
-
-        public async Task AttachProjectAsync(CancellationToken cancellationToken)
-        {
-            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+            var debug = ProjectItem.LaunchWithDebugger;
+            var profile = ProjectItem.SelectedProfile?.Name;
             ProjectItem.IsStartingOrStopping = true;
-            await Task.Delay(100, cancellationToken);
-
-            var projectProcess = Process.GetProcessesByName(ProjectItem.SolutionProject.Name).FirstOrDefault();
-            if (projectProcess != null)
-            {
-                var dte = await VS.GetRequiredServiceAsync<DTE, DTE2>();
-                Processes processes = dte.Debugger.LocalProcesses;
-                foreach (EnvDTE.Process process in processes)
-                {
-                    try
-                    {
-                        if (projectProcess.Id == process.ProcessID)
-                        {
-                            process.Attach();
-                            ProjectItem.IsDebugging = true;
-                            break;
-                        }
-                    }
-                    catch (Exception)
-                    {
-
-                    }
-                }
-            }
-
-            ProjectItem.IsStartingOrStopping = false;
-        }
-        public bool CanAttachProject => ProjectItem != null && ProjectItem.IsRunning && !ProjectItem.IsStartingOrStopping && !ProjectItem.IsDebugging;
-
-        public async Task DetachProjectAsync(CancellationToken cancellationToken)
-        {
-            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
-            ProjectItem.IsStartingOrStopping = true;
-            await Task.Delay(100, cancellationToken);
-
-            var projectProcess = Process.GetProcessesByName(ProjectItem.SolutionProject.Name).FirstOrDefault();
-            if (projectProcess != null)
-            {
-                var dte = await VS.GetRequiredServiceAsync<DTE, DTE2>();
-                Processes processes = dte.Debugger.LocalProcesses;
-                foreach (EnvDTE.Process process in processes)
-                {
-                    try
-                    {
-                        if (projectProcess.Id == process.ProcessID)
-                        {
-                            _ = Task.Run(async () =>
-                            {
-                                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
-                                process.Detach();
-                            }, cancellationToken);
-                            ProjectItem.IsDebugging = false;
-                            break;
-                        }
-                    }
-                    catch (Exception)
-                    {
-                    }
-                }
-            }
-
-            ProjectItem.IsStartingOrStopping = false;
-        }
-
-        public bool CanDetachProject => ProjectItem != null && ProjectItem.IsRunning && !ProjectItem.IsStartingOrStopping &&
-            ProjectItem.IsDebugging;
-
-        public Task StopProjectAsync(CancellationToken cancellationToken) => StopProjectAsync(false, cancellationToken);
-        public async Task StopProjectAsync(bool closeAll, CancellationToken cancellationToken)
-        {
-            ReStartCheckProcessStatus(fastCheckProcessStatusDelay);
-
-            ProjectItem.IsStartingOrStopping = true;
-            await StopProcessByProjectFullPathAsync(ProjectItem.SolutionProject.FullPath, closeAll);
-
-            _ = Task.Delay(5000, cancellationToken)
-                .ContinueWith(_ => ReStartCheckProcessStatus(normalCheckProcessStatusDelay), TaskScheduler.Default);
-        }
-        public bool CanStopProject => ProjectItem != null &&
-            ProjectItem.IsRunning && !ProjectItem.IsStartingOrStopping;
-
-        private async Task ShowProcessAsync()
-        {
-            var projectFullPath = ProjectItem.SolutionProject.FullPath;
-
-            await TaskScheduler.Default;
-
+            bool launched = false;
             try
             {
-                foreach (var process in Process.GetProcessesByName("VsDebugConsole"))
-                {
-                    var title = process.MainWindowTitle.Split(["bin"], StringSplitOptions.None)[0];
-                    if (projectFullPath.StartsWith(title))
-                    {
-                        WindowHelper.BringProcessToFront(process);
-                        return;
-                    }
-                }
+                if (restart)
+                    await StopProcessesAsync(cancellationToken);
+                else if (!await BuildForLaunchAsync(cancellationToken))
+                    return;
 
-                var projectName = Path.GetFileNameWithoutExtension(projectFullPath);
-                foreach (var process in Process.GetProcessesByName(projectName))
-                    WindowHelper.BringProcessToFront(process);
+                if (!CanOperate)
+                    return;
+
+                await LaunchAsync(debug, profile, cancellationToken);
+                launched = true;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
             }
             catch (Exception error)
             {
-                await SolutionRunnerWindowControl.Output.WriteLineAsync($"Error: {error.Message} | StackTrace: {error.StackTrace}");
+                var runnerOutput = SolutionRunnerWindowControlViewModel.Output;
+                await runnerOutput.WriteLineAsync($"Could not {(restart ? "restart" : "start")} {ProjectItem.ProjectName}: {error.Message}");
+                await runnerOutput.ActivateAsync();
             }
+            finally
+            {
+                if (!launched)
+                    ProjectItem.IsStartingOrStopping = false;
+            }
+        }
+
+        internal async Task<bool> BuildForLaunchAsync(CancellationToken cancellationToken)
+        {
+            await runner.LaunchPreparationGate.WaitAsync(cancellationToken);
+            try
+            {
+                var dte = await VS.GetRequiredServiceAsync<DTE, DTE2>();
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+                ProjectItem.HaveBuildError = false;
+                ProjectItem.NumberOfErrors = 0;
+                ProjectItem.NumberOfWarnings = 0;
+
+                if (dte.Debugger.CurrentMode != dbgDebugMode.dbgDesignMode)
+                {
+                    await GetDebugConfigurationAsync(cancellationToken);
+                    if (await Task.Run(() => projectProcesses.HasBuildOutput, cancellationToken))
+                    {
+                        await SolutionRunnerWindowControlViewModel.Output.WriteLineAsync($"Using the existing build for {ProjectItem.ProjectName} while debugging is active.");
+                        return true;
+                    }
+                }
+
+                await SolutionRunnerWindowControlViewModel.WaitForBuildStateAsync(dte, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                bool success = await ProjectItem.SolutionProject.BuildAsync(BuildAction.Build);
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                ProjectItem.HaveBuildError = !success;
+                return success;
+            }
+            finally
+            {
+                runner.LaunchPreparationGate.Release();
+            }
+        }
+
+        private async Task<IVsDebuggableProjectCfg> GetDebugConfigurationAsync(CancellationToken cancellationToken)
+        {
+            var buildManager = await VS.GetRequiredServiceAsync<SVsSolutionBuildManager, IVsSolutionBuildManager>();
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+            ProjectItem.SolutionProject.GetItemInfo(out var hierarchy, out _, out _);
+            var projectConfiguration = new IVsProjectCfg[1];
+            ErrorHandler.ThrowOnFailure(buildManager.FindActiveProjectCfg(IntPtr.Zero, IntPtr.Zero, hierarchy, projectConfiguration));
+            await RefreshProcessIdentityAsync(projectConfiguration[0]);
+            var configuration = projectConfiguration[0] as IVsDebuggableProjectCfg;
+            if (configuration == null && projectConfiguration[0] is IVsProjectCfg2 provider)
+            {
+                var interfaceId = typeof(IVsDebuggableProjectCfg).GUID;
+                if (ErrorHandler.Succeeded(provider.get_CfgType(ref interfaceId, out var pointer)) && pointer != IntPtr.Zero)
+                {
+                    try
+                    {
+                        configuration = (IVsDebuggableProjectCfg)Marshal.GetObjectForIUnknown(pointer);
+                    }
+                    finally
+                    {
+                        Marshal.Release(pointer);
+                    }
+                }
+            }
+
+            return configuration;
+        }
+
+        private async Task RefreshProcessIdentityAsync(IVsProjectCfg configuration)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            try
+            {
+                var project = ProjectItem.SolutionProject;
+                var target = await project.GetAttributeAsync("TargetPath");
+                var assemblyName = await project.GetAttributeAsync("AssemblyName");
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                if (string.IsNullOrWhiteSpace(target) && configuration is IVsProjectCfg2 outputs
+                    && ErrorHandler.Succeeded(outputs.OpenOutputGroup("Built", out var group)) && group is IVsOutputGroup2 built
+                    && ErrorHandler.Succeeded(built.get_KeyOutputObject(out var keyOutput)) && keyOutput != null
+                    && ErrorHandler.Succeeded(keyOutput.get_DeploySourceURL(out var source))
+                    && Uri.TryCreate(source, UriKind.Absolute, out var uri) && uri.IsFile)
+                    target = uri.LocalPath;
+
+                projectProcesses = new ProjectProcesses(project.FullPath, target, assemblyName);
+            }
+            catch (Exception error) when (error is COMException or IOException or ArgumentException or NotSupportedException)
+            {
+                await SolutionRunnerWindowControlViewModel.Output.WriteLineAsync($"Could not resolve the build output for {ProjectItem.ProjectName}: {error.Message}");
+            }
+        }
+
+        internal async Task RefreshLaunchProfilesAsync(CancellationToken cancellationToken)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+            if (!ProjectItem.IsLaunchable)
+                return;
+
+            LaunchProfile[] profiles = [];
+            try
+            {
+                var project = ProjectItem.SolutionProject;
+                var projectPath = project.FullPath;
+                var configuration = await GetDebugConfigurationAsync(cancellationToken);
+                var folder = await project.GetAttributeAsync("AppDesignerFolder");
+                if (string.IsNullOrWhiteSpace(folder))
+                {
+                    folder = string.Equals(Path.GetExtension(projectPath), ".vbproj", StringComparison.OrdinalIgnoreCase)
+                        ? "My Project" : "Properties";
+                }
+
+                await TaskScheduler.Default;
+                var projectDirectory = Path.GetDirectoryName(projectPath);
+                var path = Path.Combine(projectDirectory, folder, "launchSettings.json");
+                if (!File.Exists(path))
+                    path = Path.Combine(projectDirectory, "launchSettings.json");
+
+                if (File.Exists(path) && JObject.Parse(File.ReadAllText(path))["profiles"] is JObject settings
+                    && configuration is IVsProjectCfgDebugTargetSelection selector)
+                {
+                    var service = await VS.GetServiceAsync<SVsDebugTargetSelectionService, IVsDebugTargetSelectionService>();
+                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+                    if (service != null && selector.HasDebugTargets(service, out _))
+                    {
+                        var targets = selector.GetDebugTargetListOfType(launchProfileCommandGroup, launchProfileCommandId);
+                        var available = settings.Properties()
+                            .Where(p => p.Value is JObject definition && definition["commandName"]?.Type == JTokenType.String
+                                && !string.IsNullOrWhiteSpace((string)definition["commandName"])
+                                && FindProfileCaption(targets, p.Name) != null)
+                            .Select(p => new LaunchProfile(p.Name)).ToArray();
+                        if (available.Length != 0)
+                            profiles = [new LaunchProfile(null), .. available];
+                    }
+                }
+            }
+            catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or COMException)
+            {
+                await SolutionRunnerWindowControlViewModel.Output.WriteLineAsync($"Could not read launch profiles for {ProjectItem.ProjectName}: {error.Message}");
+            }
+
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+            ProjectItem.SetLaunchProfiles(profiles);
+        }
+
+        private static string FindProfileCaption(Array targets, string name)
+        {
+            var captions = targets?.OfType<string>();
+            // CPS may escape ampersands for the Visual Studio menu.
+            return captions?.FirstOrDefault(caption => caption == name.Replace("&", "&&"))
+                ?? captions?.FirstOrDefault(caption => caption == name);
+        }
+
+        private static async Task SelectLaunchProfileAsync(IVsDebuggableProjectCfg configuration, string name, CancellationToken cancellationToken)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+            if (configuration is not IVsProjectCfgDebugTargetSelection selector)
+                throw new InvalidOperationException($"Visual Studio cannot select launch profile '{name}' for this project.");
+
+            var caption = FindProfileCaption(selector.GetDebugTargetListOfType(launchProfileCommandGroup, launchProfileCommandId), name);
+            if (caption == null)
+                throw new InvalidOperationException($"Launch profile '{name}' is no longer available.");
+
+            selector.SetCurrentDebugTarget(launchProfileCommandGroup, launchProfileCommandId, caption);
+            var elapsed = Stopwatch.StartNew();
+            do
+            {
+                selector.GetCurrentDebugTarget(out var group, out var id, out var current);
+                if (group == launchProfileCommandGroup && id == launchProfileCommandId && (current == caption || current == name))
+                    return;
+
+                await Task.Delay(100, cancellationToken);
+            } while (elapsed.Elapsed < TimeSpan.FromSeconds(5));
+
+            throw new InvalidOperationException($"Visual Studio did not activate launch profile '{name}'.");
+        }
+
+        internal async Task LaunchAsync(bool debug, string profile, CancellationToken cancellationToken)
+        {
+            await runner.LaunchPreparationGate.WaitAsync(cancellationToken);
+            try
+            {
+                await LaunchInVisualStudioAsync(debug, profile, cancellationToken);
+            }
+            finally
+            {
+                runner.LaunchPreparationGate.Release();
+            }
+        }
+
+        private async Task LaunchInVisualStudioAsync(bool debug, string profile, CancellationToken cancellationToken)
+        {
+            var configuration = await GetDebugConfigurationAsync(cancellationToken);
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+            if (configuration == null)
+                throw new InvalidOperationException("The active project configuration does not support launching.");
+
+            if (profile != null)
+                await SelectLaunchProfileAsync(configuration, profile, cancellationToken);
+
+            // Launch the project's own target into the debugger without restarting the Visual Studio session.
+            uint flags = (uint)__VSDBGLAUNCHFLAGS.DBGLAUNCH_Selected;
+            flags |= debug ? (uint)__VSDBGLAUNCHFLAGS5.DBGLAUNCH_BreakOneProcess : (uint)__VSDBGLAUNCHFLAGS.DBGLAUNCH_NoDebug;
+
+            int result;
+            int canLaunch;
+            var elapsed = Stopwatch.StartNew();
+            // Some project systems prepare launch settings asynchronously on the first query.
+            do
+            {
+                result = configuration.QueryDebugLaunch(flags, out canLaunch);
+                if (result != VSConstants.E_PENDING)
+                    break;
+
+                if (elapsed.Elapsed >= TimeSpan.FromSeconds(10))
+                    throw new TimeoutException("Visual Studio did not finish preparing the project's launch settings.");
+
+                await Task.Delay(100, cancellationToken);
+            } while (true);
+
+            ErrorHandler.ThrowOnFailure(result);
+            if (canLaunch == 0)
+                throw new InvalidOperationException("Visual Studio cannot launch the active project configuration in this mode.");
+
+            cancellationToken.ThrowIfCancellationRequested();
+            ErrorHandler.ThrowOnFailure(configuration.DebugLaunch(flags));
+            awaitingLaunchDetection = true;
+            ProjectItem.IsDebugging = debug;
+            ReStartCheckProcessStatus(fastCheckProcessStatusDelay);
+            FinishLaunchDetectionAsync(processStatusCheckCancellationTokenSource.Token).Forget();
+            TryConnectToLoggerNamedPipeAsync(cancellationToken).Forget();
+        }
+
+        internal async Task<bool> WaitForProcessStartAsync(CancellationToken cancellationToken)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+            var elapsed = Stopwatch.StartNew();
+            while (!ProjectItem.IsRunning && ProjectItem.IsStartingOrStopping
+                && elapsed.ElapsedMilliseconds < launchMonitorTimeoutMilliseconds)
+                await Task.Delay(fastCheckProcessStatusDelay, cancellationToken);
+
+            return ProjectItem.IsRunning;
+        }
+
+        private async Task FinishLaunchDetectionAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                await Task.Delay(launchMonitorTimeoutMilliseconds, cancellationToken);
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+                if (awaitingLaunchDetection)
+                {
+                    awaitingLaunchDetection = false;
+                    ProjectItem.IsStartingOrStopping = false;
+                    if (!ProjectItem.IsRunning)
+                        ProjectItem.IsDebugging = false;
+                    ReStartCheckProcessStatus(normalCheckProcessStatusDelay);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+            }
+        }
+
+        public bool CanStartProject => CanOperate && ProjectItem?.IsLaunchable == true && ProjectItem.CanEditSettings;
+        public bool CanStopProject => !disposed && ProjectItem?.IsRunning == true && !ProjectItem.IsStartingOrStopping;
+
+        private async Task ChangeDebuggerAsync(bool attach, CancellationToken cancellationToken)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+            if (!CanOperate || !CanStopProject || attach == ProjectItem.IsDebugging)
+                return;
+
+            ProjectItem.IsStartingOrStopping = true;
+            try
+            {
+                var ids = await Task.Run(() => projectProcesses.FindIds(refreshHosts: true), cancellationToken);
+                var dte = await VS.GetRequiredServiceAsync<DTE, DTE2>();
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+                if (disposed || !CanOperate)
+                    return;
+
+                var targets = GetMatchingLocalDebuggerProcesses(dte.Debugger, ids, debugged: !attach);
+                if (targets.Length == 0)
+                    throw new InvalidOperationException("Visual Studio did not find the project's process.");
+
+                if (attach)
+                    targets[0].Attach();
+                else
+                {
+                    foreach (var target in targets)
+                        target.Detach(false);
+                }
+                ProjectItem.IsDebugging = attach;
+            }
+            catch (Exception error) when (!cancellationToken.IsCancellationRequested)
+            {
+                await SolutionRunnerWindowControlViewModel.Output.WriteLineAsync($"Could not {(attach ? "attach" : "detach")} the debugger for {ProjectItem.ProjectName}: {error.Message}");
+            }
+            finally
+            {
+                ProjectItem.IsStartingOrStopping = false;
+            }
+        }
+
+        internal async Task StopProjectAsync(CancellationToken cancellationToken)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+            if (!CanStopProject)
+                return;
+
+            ProjectItem.IsStartingOrStopping = true;
+            try
+            {
+                await StopProcessesAsync(cancellationToken);
+            }
+            catch (Exception error) when (!cancellationToken.IsCancellationRequested)
+            {
+                await SolutionRunnerWindowControlViewModel.Output.WriteLineAsync($"Could not stop {ProjectItem.ProjectName}: {error.Message}");
+            }
+            finally
+            {
+                ProjectItem.IsStartingOrStopping = false;
+            }
+        }
+
+        private async Task StopProcessesAsync(CancellationToken cancellationToken)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+            TryDisposeProcessStatusCheckTaskAndCancellationToken();
+            try
+            {
+                var locator = projectProcesses;
+                var ids = await Task.Run(() => locator.FindIds(refreshHosts: true), cancellationToken);
+                var terminatingInDebugger = await TerminateDebuggedProcessesAsync(ids, cancellationToken);
+                await Task.Run(() => locator.Stop(terminatingInDebugger), cancellationToken);
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                ProjectItem.IsRunning = false;
+                ProjectItem.IsDebugging = false;
+            }
+            finally
+            {
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                if (!disposed)
+                    ReStartCheckProcessStatus(normalCheckProcessStatusDelay);
+            }
+        }
+
+        private static async Task<HashSet<int>> TerminateDebuggedProcessesAsync(HashSet<int> ids, CancellationToken cancellationToken)
+        {
+            var terminating = new HashSet<int>();
+            if (ids.Count == 0)
+                return terminating;
+
+            try
+            {
+                var dte = await VS.GetServiceAsync<DTE, DTE2>();
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+                if (dte == null || dte.Debugger.CurrentMode == dbgDebugMode.dbgDesignMode)
+                    return terminating;
+
+                foreach (var target in GetMatchingLocalDebuggerProcesses(dte.Debugger, ids, debugged: true))
+                {
+                    var processId = target.ProcessID;
+                    target.Terminate(false);
+                    terminating.Add(processId);
+                }
+            }
+            catch (COMException)
+            {
+                // The OS fallback rechecks the project's process identity if the debugger no longer handles it.
+            }
+            return terminating;
         }
 
         public async Task TryActivateProjectAsync(CancellationToken cancellationToken)
@@ -367,30 +547,32 @@ namespace SolutionRunner.ToolWindows.ViewModels
                 {
                     await TaskScheduler.Default;
 
-                    var runningProcesses = Process.GetProcessesByName(ProjectItem.SolutionProject.Name)
-                       .Where(p => !IsIISExpressProcess(p.Id))
-                       .ToList();
-                    var isRunning = runningProcesses.Any() ||
-                        IsIISExpressHostingProject(ProjectItem.SolutionProject.Name, out _);
-
-                    if (ProjectItem.IsRunning != isRunning)
+                    var ids = projectProcesses.FindIds();
+                    bool isRunning = ids.Count > 0;
+                    if (isRunning || ProjectItem.IsRunning)
                     {
                         await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
-                        ProjectItem.IsStartingOrStopping = false;
-                        ProjectItem.IsRunning = isRunning;
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var started = isRunning && !ProjectItem.IsRunning;
                         if (isRunning)
-                        {
-                            _ = TryConnectToLoggerNamedPipeAsync(cancellationToken);
-                        }
+                            await UpdateDebuggerStateAsync(ids, cancellationToken);
                         else
-                        {
                             ProjectItem.IsDebugging = false;
-                        }
 
-                        checkEveryMillisecondsDelay = normalCheckProcessStatusDelay;
+                        ProjectItem.IsRunning = isRunning;
+                        if (isRunning && awaitingLaunchDetection)
+                        {
+                            awaitingLaunchDetection = false;
+                            ProjectItem.IsStartingOrStopping = false;
+                        }
+                        if (started)
+                            TryConnectToLoggerNamedPipeAsync(cancellationToken).Forget();
                     }
 
-                    await Task.Delay(checkEveryMillisecondsDelay, cancellationToken);
+                    int nextCheck = isRunning ? 1000 : checkEveryMillisecondsDelay;
+                    if (!isRunning && checkEveryMillisecondsDelay == fastCheckProcessStatusDelay && !awaitingLaunchDetection)
+                        checkEveryMillisecondsDelay = normalCheckProcessStatusDelay;
+                    await Task.Delay(nextCheck, cancellationToken);
                 }
             }
             catch (ObjectDisposedException) { }
@@ -402,32 +584,49 @@ namespace SolutionRunner.ToolWindows.ViewModels
             }
         }
 
-        private static bool IsIISExpressProcess(int processId)
+        private async Task UpdateDebuggerStateAsync(HashSet<int> ids, CancellationToken cancellationToken)
         {
             try
             {
-                var process = Process.GetProcessById(processId);
-                return process.ProcessName.Equals("iisexpress", StringComparison.OrdinalIgnoreCase);
+                var dte = await VS.GetServiceAsync<DTE, DTE2>();
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (dte != null)
+                {
+                    var debugger = dte.Debugger;
+                    ProjectItem.IsDebugging = debugger.CurrentMode != dbgDebugMode.dbgDesignMode
+                        && GetMatchingDebuggerProcesses(debugger.DebuggedProcesses, ids).Length > 0
+                        && GetMatchingLocalDebuggerProcesses(debugger, ids, debugged: true).Length > 0;
+                }
             }
-            catch
+            catch (COMException)
             {
-                return false;
+                // The debugged process collection may change while Visual Studio is switching modes.
             }
         }
 
-        private static bool IsIISExpressHostingProject(string projectName, out int iisExpressProcessId)
+        private static EnvDTE.Process[] GetMatchingDebuggerProcesses(Processes processes, HashSet<int> ids)
         {
-            foreach (var processId in Process.GetProcessesByName("iisexpress").Select(i => i.Id))
+            ThreadHelper.ThrowIfNotOnUIThread();
+            return processes.Cast<EnvDTE.Process>().Where(IsMatch).ToArray();
+
+            bool IsMatch(EnvDTE.Process process)
             {
-                string commandLine = GetCommandLine(processId);
-                if (commandLine.Contains($"site:\"{projectName}\""))
-                {
-                    iisExpressProcessId = processId;
-                    return true;
-                }
+                ThreadHelper.ThrowIfNotOnUIThread();
+                return ids.Contains(process.ProcessID);
             }
-            iisExpressProcessId = 0;
-            return false;
+        }
+
+        private static Process2[] GetMatchingLocalDebuggerProcesses(EnvDTE.Debugger debugger, HashSet<int> ids, bool debugged)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            return GetMatchingDebuggerProcesses(debugger.LocalProcesses, ids).OfType<Process2>().Where(IsMatch).ToArray();
+
+            bool IsMatch(Process2 process)
+            {
+                ThreadHelper.ThrowIfNotOnUIThread();
+                return process.IsBeingDebugged == debugged;
+            }
         }
 
         private async Task TryConnectToLoggerNamedPipeAsync(CancellationToken cancellationToken)
@@ -495,51 +694,6 @@ namespace SolutionRunner.ToolWindows.ViewModels
             }
         }
 
-        public static async Task StopProcessByProjectFullPathAsync(string projectFullPath, bool closeAll = false)
-        {
-            await TaskScheduler.Default;
-
-            try
-            {
-                // Stop processes by matching the window title with the project path
-                foreach (var process in Process.GetProcessesByName("VsDebugConsole"))
-                {
-                    var title = process.MainWindowTitle.Split(new[] { "bin" }, StringSplitOptions.None)[0];
-                    if (projectFullPath.StartsWith(title))
-                    {
-                        process.Kill();
-                    }
-                    else if (closeAll)
-                    {
-                        var parentProcessId = WindowHelper.GetParentProcessId(process.Id);
-                        if (parentProcessId == Process.GetCurrentProcess().Id) process.Kill();
-                    }
-                }
-
-                var projectName = Path.GetFileNameWithoutExtension(projectFullPath);
-                foreach (var process in Process.GetProcessesByName(projectName))
-                    process.Kill();
-
-                // Stop IIS Express processes that are associated with the project
-                foreach (var process in Process.GetProcessesByName("iisexpress"))
-                {
-                    string commandLine = GetCommandLine(process.Id);
-                    if (commandLine.Contains(projectName))
-                        process.Kill();
-                }
-            }
-            catch (Exception error)
-            {
-                await SolutionRunnerWindowControl.Output.WriteLineAsync($"Error: {error.Message} | StackTrace: {error.StackTrace}");
-            }
-        }
-
-        private static string GetCommandLine(int processId)
-        {
-            using var searcher = new ManagementObjectSearcher($"SELECT CommandLine FROM Win32_Process WHERE ProcessId = {processId}");
-            return searcher.Get().Cast<ManagementObject>().FirstOrDefault()?["CommandLine"]?.ToString() ?? string.Empty;
-        }
-
         public async ValueTask DisposeAsync()
         {
             await DisposeAsync(true);
@@ -548,6 +702,9 @@ namespace SolutionRunner.ToolWindows.ViewModels
 
         protected virtual async Task DisposeAsync(bool disposing)
         {
+            disposed = true;
+            StartProjectCommand.Cancel();
+            RestartProjectCommand.Cancel();
             TryDisposeProcessStatusCheckTaskAndCancellationToken();
 
             if (pipeClient != null)
