@@ -18,9 +18,11 @@
 				<Parent guid="SolutionRunner" id="SolutionRunnerToolbarGroup" />
 				<CommandFlag>DontCache</CommandFlag>
 				<CommandFlag>IconAndText</CommandFlag>
+				<CommandFlag>TextChanges</CommandFlag>
+				<CommandFlag>TextIsAnchorCommand</CommandFlag>
 				<Strings>
-					<ButtonText>Run</ButtonText>
-					<MenuText>Run</MenuText>
+					<ButtonText>&lt;default&gt;</ButtonText>
+					<MenuText>&lt;default&gt;</MenuText>
 				</Strings>
 			</Menu>
 		</Menus>
@@ -43,11 +45,12 @@
 				<Icon guid="ImageCatalogGuid" id="Run" />
 				<CommandFlag>IconIsMoniker</CommandFlag>
 				<CommandFlag>DontCache</CommandFlag>
-				<CommandFlag>Pict</CommandFlag>
+				<CommandFlag>IconAndText</CommandFlag>
+				<CommandFlag>TextChanges</CommandFlag>
 				<CommandFlag>FixMenuController</CommandFlag>
 				<CommandFlag>NoShowOnMenuController</CommandFlag>
 				<Strings>
-					<ButtonText>Start Solution Runner Sequence</ButtonText>
+					<ButtonText>&lt;default&gt;</ButtonText>
 					<LocCanonicalName>.SolutionRunner.StartSequence</LocCanonicalName>
 				</Strings>
 			</Button>

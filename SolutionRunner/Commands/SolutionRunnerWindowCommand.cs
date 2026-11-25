@@ -1,6 +1,7 @@
 ﻿namespace SolutionRunner
 {
     using Microsoft.VisualStudio.Threading;
+    using SolutionRunner.ToolWindows.Services;
     using SolutionRunner.ToolWindows.ViewModels;
     using System.ComponentModel.Design;
 
@@ -20,6 +21,7 @@
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             var runner = ((SolutionRunnerPackage)Package).Runner;
+            Command.Text = (runner?.SelectedSequenceProfileOption.DisplayName ?? SequenceProfilesFile.DefaultProfileLabel).Replace("&", "&&");
             // Keep the drop-down available when the current profile is empty and another can be selected.
             Command.Enabled = runner == null ? KnownUIContexts.SolutionExistsContext.IsActive
                 : runner.StartAllSelectedProjectsCommand.CanExecute(null)

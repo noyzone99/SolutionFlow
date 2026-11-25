@@ -15,7 +15,7 @@ namespace SolutionRunner
     [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
     [InstalledProductRegistration(Vsix.Name, Vsix.Description, Vsix.Version)]
     [ProvideToolWindow(typeof(SolutionRunnerWindow.Pane), Style = VsDockStyle.Tabbed, Window = WindowGuids.SolutionExplorer)]
-    [ProvideMenuResource("Menus.ctmenu", 8)]
+    [ProvideMenuResource("Menus.ctmenu", 9)]
     [ProvideAutoLoad(UIContextGuids80.SolutionExists, PackageAutoLoadFlags.BackgroundLoad)]
     [Guid(PackageGuids.SolutionRunnerString)]
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Minor Code Smell", "S101:Types should be named in PascalCase", Justification = "<Pending>")]
@@ -51,6 +51,11 @@ namespace SolutionRunner
             model.StartAllSelectedProjectsCommand.CanExecuteChanged += RefreshToolbar;
             model.StopAllProjectsCommand.CanExecuteChanged += RefreshToolbar;
             model.CancelSequenceCommand.CanExecuteChanged += RefreshToolbar;
+            model.PropertyChanged += (sender, args) =>
+            {
+                if (args.PropertyName == nameof(SolutionRunnerWindowControlViewModel.SelectedSequenceProfileOption))
+                    RefreshToolbar(sender, args);
+            };
             RefreshToolbar(this, EventArgs.Empty);
             return model;
 
