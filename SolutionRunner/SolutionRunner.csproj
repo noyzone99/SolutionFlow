@@ -51,6 +51,7 @@
     <Compile Include="ToolWindows\Services\StartupProjectsManager.cs" />
     <Compile Include="ToolWindows\Services\ProjectProcesses.cs" />
     <Compile Include="ToolWindows\Services\SequenceProfilesFile.cs" />
+    <Compile Include="ToolWindows\Services\VisualStudioLaunchProfiles.cs" />
     <Compile Include="SolutionRunnerPackage.cs" />
     <Compile Include="source.extension.cs">
       <AutoGen>True</AutoGen>

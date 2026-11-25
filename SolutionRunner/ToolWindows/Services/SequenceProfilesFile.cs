@@ -29,19 +29,50 @@ namespace SolutionRunner.ToolWindows.Services
                 if (!isNew && existing == null)
                     throw new IOException($"Profile '{name}' was removed from {FileName}.");
 
-                var steps = projects.Select(project => new StoredProject
-                {
-                    Path = GetPortablePath(folder, project.ProjectFullPath),
-                    Start = !project.IsHidden && project.RunType != RunType.None,
-                    Debug = project.LaunchWithDebugger ?? (project.RunType == RunType.Debug),
-                    WaitBeforeMs = project.DelayMilliseconds,
-                    LaunchProfile = project.LaunchProfileName,
-                    Hidden = project.IsHidden
-                });
-                profiles[existing?.Name ?? name] = JArray.FromObject(steps);
+                profiles[existing?.Name ?? name] = SerializeProjects(folder, projects);
                 return true;
             });
         }
+
+        internal static Dictionary<string, List<StartupProject>> Import(string solutionPath, IReadOnlyList<VisualStudioLaunchProfile> selected)
+        {
+            var added = new Dictionary<string, List<StartupProject>>(StringComparer.OrdinalIgnoreCase);
+            UpdateProfiles(solutionPath, (profiles, folder) =>
+            {
+                foreach (var profile in selected)
+                {
+                    var rows = SerializeProjects(folder, profile.Projects);
+                    var qualifiedName = $"{profile.Name} ({profile.SourceLabel})";
+                    var name = IsValidName(profile.Name) && !string.Equals(profile.Name, DefaultProfileLabel, StringComparison.OrdinalIgnoreCase)
+                        ? profile.Name : qualifiedName;
+                    var existing = FindProfile(profiles, name);
+                    for (int copy = 1; existing != null && !JToken.DeepEquals(existing.Value, rows); copy++)
+                    {
+                        name = copy == 1 && name != qualifiedName ? qualifiedName : $"{qualifiedName} {copy}";
+                        existing = FindProfile(profiles, name);
+                    }
+
+                    if (existing == null)
+                    {
+                        profiles[name] = rows;
+                        added.Add(name, profile.Projects);
+                    }
+                }
+                return added.Count > 0;
+            });
+            return added;
+        }
+
+        private static JArray SerializeProjects(string folder, IEnumerable<StartupProject> projects) =>
+            JArray.FromObject(projects.Select(project => new StoredProject
+            {
+                Path = GetPortablePath(folder, project.ProjectFullPath),
+                Start = !project.IsHidden && project.RunType != RunType.None,
+                Debug = project.LaunchWithDebugger ?? (project.RunType == RunType.Debug),
+                WaitBeforeMs = project.DelayMilliseconds,
+                LaunchProfile = project.LaunchProfileName,
+                Hidden = project.IsHidden
+            }));
 
         internal static void Delete(string solutionPath, string name)
         {
