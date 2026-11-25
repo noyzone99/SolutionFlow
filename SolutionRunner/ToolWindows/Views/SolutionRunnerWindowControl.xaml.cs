@@ -58,6 +58,8 @@ namespace SolutionRunner.ToolWindows.Views
             AutomationProperties.SetName(profile, "Startup profile");
 
             var deleteIcon = typeof(KnownMonikers).GetProperty("Trash")?.GetValue(null) is ImageMoniker trash ? trash : KnownMonikers.Remove;
+            var importSeparator = new Border { Width = 1, Height = 16, Margin = new Thickness(4, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+            importSeparator.SetResourceReference(Border.BackgroundProperty, VsBrushes.CommandBarMenuSeparatorKey);
 
             FrameworkElement[] controls =
             [
@@ -66,7 +68,9 @@ namespace SolutionRunner.ToolWindows.Views
                 VisualStudioControls.CreateIconButton(KnownMonikers.Cancel, nameof(SolutionRunnerWindowControlViewModel.CancelSequenceCommand), "Cancel startup sequence"),
                 profile,
                 VisualStudioControls.CreateIconButton(KnownMonikers.Save, nameof(SolutionRunnerWindowControlViewModel.SaveSequenceCommand), "Save startup profile"),
-                VisualStudioControls.CreateIconButton(deleteIcon, nameof(SolutionRunnerWindowControlViewModel.DeleteSequenceProfileCommand), "Delete startup profile")
+                VisualStudioControls.CreateIconButton(deleteIcon, nameof(SolutionRunnerWindowControlViewModel.DeleteSequenceProfileCommand), "Delete startup profile"),
+                importSeparator,
+                VisualStudioControls.CreateIconButton(KnownMonikers.Import, nameof(SolutionRunnerWindowControlViewModel.ImportSequenceProfilesCommand), "Import Visual Studio startup profiles")
             ];
             for (int column = 0; column < controls.Length; column++)
             {

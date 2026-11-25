@@ -46,10 +46,12 @@ namespace SolutionRunner.ToolWindows.Services
                     var name = IsValidName(profile.Name) && !string.Equals(profile.Name, DefaultProfileLabel, StringComparison.OrdinalIgnoreCase)
                         ? profile.Name : qualifiedName;
                     var existing = FindProfile(profiles, name);
-                    for (int copy = 1; existing != null && !JToken.DeepEquals(existing.Value, rows); copy++)
+                    int copy = 1;
+                    while (existing != null && !JToken.DeepEquals(existing.Value, rows))
                     {
                         name = copy == 1 && name != qualifiedName ? qualifiedName : $"{qualifiedName} {copy}";
                         existing = FindProfile(profiles, name);
+                        copy++;
                     }
 
                     if (existing == null)

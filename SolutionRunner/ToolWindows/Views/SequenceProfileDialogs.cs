@@ -1,4 +1,7 @@
 using Microsoft.VisualStudio.PlatformUI;
+using SolutionRunner.ToolWindows.Services;
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -98,6 +101,62 @@ namespace SolutionRunner.ToolWindows.Views
             AddButton(buttons, "Cancel", () => window.DialogResult = false, isDefault: true, isCancel: true);
             ShowModal(window);
             return confirmed;
+        }
+
+        internal static IReadOnlyList<VisualStudioLaunchProfile> ChooseProfilesToImport(IReadOnlyList<VisualStudioLaunchProfile> profiles)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var window = CreateDialog("Import Visual Studio Startup Profiles", out var body, out var buttons, isMessage: false);
+            body.Children.Add(new TextBlock
+            {
+                Text = "Select the profiles to copy to solutionrunner.json.",
+                TextWrapping = TextWrapping.Wrap
+            });
+
+            var list = new StackPanel();
+            var choices = profiles.Select(profile =>
+            {
+                var checkBox = VisualStudioControls.Create<CheckBox>(VsResourceKeys.CheckBoxStyleKey);
+                var label = $"{profile.Name} ({profile.SourceLabel})";
+                checkBox.Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap };
+                checkBox.Margin = new Thickness(0, 0, 0, 4);
+                AutomationProperties.SetName(checkBox, label);
+                list.Children.Add(checkBox);
+                return (Profile: profile, CheckBox: checkBox);
+            }).ToArray();
+            body.Children.Add(new ScrollViewer
+            {
+                Content = list,
+                MaxHeight = 250,
+                Margin = new Thickness(0, 10, 0, 0),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            });
+
+            IReadOnlyList<VisualStudioLaunchProfile> selected = [];
+            var import = AddButton(buttons, "Import", () =>
+            {
+                selected = choices.Where(choice => choice.CheckBox.IsChecked == true).Select(choice => choice.Profile).ToArray();
+                window.DialogResult = true;
+            }, isDefault: true);
+            import.IsEnabled = false;
+            foreach (var checkBox in choices.Select(choice => choice.CheckBox))
+            {
+                checkBox.Checked += (_, _) => import.IsEnabled = true;
+                checkBox.Unchecked += (_, _) => import.IsEnabled = choices.Any(choice => choice.CheckBox.IsChecked == true);
+            }
+            AddButton(buttons, "Cancel", () => window.DialogResult = false, isCancel: true);
+            window.Loaded += (_, _) => choices[0].CheckBox.Focus();
+            ShowModal(window);
+            return selected;
+        }
+
+        internal static void ShowImportMessage(string message)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var window = CreateDialog("Import Visual Studio Startup Profiles", out var body, out var buttons, isMessage: true);
+            body.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
+            AddButton(buttons, "OK", () => window.DialogResult = true, isDefault: true, isCancel: true);
+            ShowModal(window);
         }
 
         private static Window CreateDialog(string title, out StackPanel body, out StackPanel buttons, bool isMessage)

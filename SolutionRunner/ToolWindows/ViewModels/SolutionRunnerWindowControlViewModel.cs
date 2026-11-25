@@ -43,6 +43,7 @@ namespace SolutionRunner.ToolWindows.ViewModels
         public IAsyncRelayCommand StopAllProjectsCommand { get; }
         public IAsyncRelayCommand SaveSequenceCommand { get; }
         public IAsyncRelayCommand DeleteSequenceProfileCommand { get; }
+        public IAsyncRelayCommand ImportSequenceProfilesCommand { get; }
         public ObservableCollection<ProjectItemControlViewModel> Projects { get; } = [];
         public bool HasProjects => Projects != null && Projects.Any();
         private readonly ICollectionView filteredProjectsView;
@@ -71,12 +72,13 @@ namespace SolutionRunner.ToolWindows.ViewModels
 
         private bool HasPendingChanges => !SameConfiguration(ActiveBaseProjects, workingProjects);
         internal bool CanOperateProjects => !solutionClosing && !changingProfile && !StopAllProjectsCommand.IsRunning
-            && !SaveSequenceCommand.IsRunning && !DeleteSequenceProfileCommand.IsRunning;
+            && !SaveSequenceCommand.IsRunning && !DeleteSequenceProfileCommand.IsRunning && !ImportSequenceProfilesCommand.IsRunning;
         private bool IsExecutionActive => StartAllSelectedProjectsCommand.IsRunning || StopAllProjectsCommand.IsRunning
             || Projects.Any(row => !row.ProjectItem.CanEditSettings);
 
-        public bool CanSelectSequenceProfile => !solutionClosing && !changingProfile && !IsExecutionActive
+        private bool CanEditProfiles => !solutionClosing && !changingProfile && !IsExecutionActive
             && !SaveSequenceCommand.IsRunning && !DeleteSequenceProfileCommand.IsRunning && !string.IsNullOrEmpty(solutionPath);
+        public bool CanSelectSequenceProfile => CanEditProfiles && !ImportSequenceProfilesCommand.IsRunning;
         public IReadOnlyList<SequenceProfileOption> SequenceProfileOptions => sequenceProfileOptions;
 
         public SequenceProfileOption SelectedSequenceProfileOption => sequenceProfileOptions
@@ -176,8 +178,10 @@ namespace SolutionRunner.ToolWindows.ViewModels
             SaveSequenceCommand = new AsyncRelayCommand(SaveSequenceAsync,
                 () => !changingProfile && !DeleteSequenceProfileCommand.IsRunning && CanSaveSequence());
             DeleteSequenceProfileCommand = new AsyncRelayCommand(DeleteSequenceProfileAsync, CanDeleteSequenceProfile);
+            ImportSequenceProfilesCommand = new AsyncRelayCommand(ImportSequenceProfilesAsync, () => CanSelectSequenceProfile && profileFileReadable);
             SaveSequenceCommand.PropertyChanged += OnProfileCommandChanged;
             DeleteSequenceProfileCommand.PropertyChanged += OnProfileCommandChanged;
+            ImportSequenceProfilesCommand.PropertyChanged += OnProfileCommandChanged;
 
             void OnProfileCommandChanged(object sender, PropertyChangedEventArgs args)
             {
@@ -553,13 +557,14 @@ namespace SolutionRunner.ToolWindows.ViewModels
         {
             SaveSequenceCommand.NotifyCanExecuteChanged();
             DeleteSequenceProfileCommand.NotifyCanExecuteChanged();
+            ImportSequenceProfilesCommand.NotifyCanExecuteChanged();
             foreach (var row in Projects)
                 row.ToggleProjectVisibilityCommand.NotifyCanExecuteChanged();
             OnPropertyChanged(nameof(CanSelectSequenceProfile));
         }
 
         private bool CanSaveSequence() =>
-            !solutionClosing && !IsExecutionActive && profileFileReadable && !string.IsNullOrEmpty(solutionPath)
+            !solutionClosing && !IsExecutionActive && !ImportSequenceProfilesCommand.IsRunning && profileFileReadable && !string.IsNullOrEmpty(solutionPath)
             && (selectedSequenceProfile != null ? HasPendingChanges :
                 workingProjects.Any(project => project.IsHidden) ||
                 Projects.Any(row => row.ProjectItem.IsLaunchable && row.ProjectItem.IncludeInStartup))
@@ -569,6 +574,100 @@ namespace SolutionRunner.ToolWindows.ViewModels
 
         private bool CanDeleteSequenceProfile() =>
             CanSelectSequenceProfile && profileFileReadable && selectedSequenceProfile != null;
+
+        private async Task ImportSequenceProfilesAsync()
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+            if (!CanEditProfiles || !profileFileReadable)
+                return;
+
+            var path = solutionPath;
+            int revision = solutionRevision;
+            try
+            {
+                var (profiles, warnings) = await Task.Run(() => VisualStudioLaunchProfiles.Load(path), cancellationToken);
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+                if (revision != solutionRevision || IsExecutionActive)
+                    return;
+
+                if (profiles.Count == 0)
+                {
+                    foreach (var warning in warnings)
+                        await Output.WriteLineAsync(warning);
+                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+                    if (revision == solutionRevision)
+                    {
+                        string message = warnings.Count == 0 ? "No Visual Studio startup profiles were found for this solution."
+                            : "No Visual Studio startup profiles could be read. See the SolutionRunner output for details.";
+                        SequenceProfileDialogs.ShowImportMessage(message);
+                    }
+                    return;
+                }
+
+                var selected = SequenceProfileDialogs.ChooseProfilesToImport(profiles);
+                if (selected.Count == 0 || revision != solutionRevision || IsExecutionActive)
+                    return;
+
+                MatchImportedLaunchTargets(selected, warnings);
+                var added = await Task.Run(() => SequenceProfilesFile.Import(path, selected), cancellationToken);
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+                if (revision != solutionRevision)
+                    return;
+
+                foreach (var profile in added)
+                {
+                    sequenceProfiles[profile.Key] = profile.Value;
+                    if (!sequenceProfileOptions.Any(option => string.Equals(option.Name, profile.Key, StringComparison.OrdinalIgnoreCase)))
+                        InsertSequenceProfileOption(profile.Key);
+                }
+                IncludeNewProjectsInConfiguration();
+                UpdateProfileCommands();
+
+                foreach (var warning in warnings)
+                    await Output.WriteLineAsync(warning);
+                if (added.Count == 0)
+                {
+                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+                    if (revision == solutionRevision)
+                        SequenceProfileDialogs.ShowImportMessage("The selected profiles are already in solutionrunner.json.");
+                }
+                else
+                    await Output.WriteLineAsync($"Imported {added.Count} Visual Studio startup profile(s): {string.Join(", ", added.Keys)}.");
+            }
+            catch (Exception error) when (!cancellationToken.IsCancellationRequested)
+            {
+                await Output.WriteLineAsync($"Could not import Visual Studio startup profiles: {error.Message}");
+                await Output.ActivateAsync();
+            }
+        }
+
+        private void MatchImportedLaunchTargets(IReadOnlyList<VisualStudioLaunchProfile> selected, List<string> warnings)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var projects = Projects.ToDictionary(row => row.ProjectItem.SolutionProject.FullPath, row => row.ProjectItem, StringComparer.OrdinalIgnoreCase);
+            foreach (var profile in selected)
+            {
+                foreach (var project in profile.Projects.Where(project => project.RunType != RunType.None))
+                {
+                    if (!projects.TryGetValue(project.ProjectFullPath, out var loaded) || !loaded.IsLaunchable)
+                    {
+                        warnings.Add($"'{profile.Name}': '{Path.GetFileName(project.ProjectFullPath)}' is currently unavailable for launch.");
+                        continue;
+                    }
+
+                    var target = project.LaunchProfileName;
+                    if (target == null)
+                        continue;
+
+                    var match = loaded.LaunchProfiles.FirstOrDefault(option => option.Name == target)
+                        ?? loaded.LaunchProfiles.FirstOrDefault(option => option.Name.Replace("&", "&&") == target);
+                    if (match != null)
+                        project.LaunchProfileName = match.Name;
+                    else
+                        warnings.Add($"'{profile.Name}': the debug target '{target}' for {loaded.ProjectName} has no matching launchSettings.json profile. Solution Runner will use its usual launch selection for that project.");
+                }
+            }
+        }
 
         private async Task DeleteSequenceProfileAsync()
         {
@@ -634,11 +733,7 @@ namespace SolutionRunner.ToolWindows.ViewModels
                 {
                     sequenceProfiles[name] = snapshot;
                     if (isNew)
-                    {
-                        var index = 1 + sequenceProfileOptions.Skip(1)
-                            .Count(option => StringComparer.CurrentCultureIgnoreCase.Compare(option.Name, name) < 0);
-                        sequenceProfileOptions.Insert(index, new(name, GetNamedProfileLabel(name)));
-                    }
+                        InsertSequenceProfileOption(name);
                     selectedSequenceProfile = name;
                     defaultBaseProjects = [];
                     IncludeNewProjectsInConfiguration();
@@ -653,6 +748,13 @@ namespace SolutionRunner.ToolWindows.ViewModels
                 await Output.ActivateAsync();
                 return false;
             }
+        }
+
+        private void InsertSequenceProfileOption(string name)
+        {
+            var index = 1 + sequenceProfileOptions.Skip(1)
+                .Count(option => StringComparer.CurrentCultureIgnoreCase.Compare(option.Name, name) < 0);
+            sequenceProfileOptions.Insert(index, new(name, GetNamedProfileLabel(name)));
         }
 
         private string ValidateNewProfileName(string name)
