@@ -26,8 +26,12 @@ namespace SolutionRunner
         public const int ShowSolutionRunnerWindowCommand = 0x0100;
         public const int StartStartupSequenceCommand = 0x0101;
         public const int CancelStartupSequenceCommand = 0x0102;
+        public const int StopStartupSequenceCommand = 0x0103;
         public const int SolutionRunnerToolbar = 0x0200;
         public const int SolutionRunnerToolbarGroup = 0x0201;
+        public const int RunSequenceMenu = 0x0202;
+        public const int RunSequenceMenuGroup = 0x0203;
+        public const int StartupProfileMenuItems = 0x1000;
         public const int bmpSmallIcon = 0x0001;
     }
 }
