@@ -1,12 +1,15 @@
 using Microsoft.VisualStudio.Imaging;
+using Microsoft.VisualStudio.Imaging.Interop;
 using Microsoft.VisualStudio.Shell.Interop;
 using Microsoft.VisualStudio.Threading;
 using SolutionRunner.ToolWindows.ViewModels;
+using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Data;
 
 namespace SolutionRunner.ToolWindows.Views
 {
@@ -15,29 +18,59 @@ namespace SolutionRunner.ToolWindows.Views
         private bool versionCheckStarted;
         private readonly CancellationToken cancellationToken;
         private IVsWindowSearchHost searchHost;
+        private ComboBox profileSelector;
 
         public SolutionRunnerWindowControl(SolutionRunnerWindowControlViewModel runner, CancellationToken cancellationToken)
         {
             this.cancellationToken = cancellationToken;
             InitializeComponent();
             DataContext = runner;
-            CreateActionsRow();
+            CreateActionsRow(runner);
             Loaded += (_, _) => CheckForNewVersionAsync().Forget();
         }
 
-        private void CreateActionsRow()
+        private void CreateActionsRow(SolutionRunnerWindowControlViewModel runner)
         {
+            var profile = VisualStudioControls.Create<ComboBox>(VsResourceKeys.ComboBoxStyleKey);
+            profile.MinHeight = 24;
+            profile.Margin = new Thickness(4, 0, 4, 0);
+            profile.DisplayMemberPath = nameof(SolutionRunnerWindowControlViewModel.SequenceProfileOption.DisplayName);
+            profile.IsSynchronizedWithCurrentItem = false;
+            profile.ItemsSource = runner.SequenceProfileOptions;
+            profile.SelectedItem = runner.SelectedSequenceProfileOption;
+            profileSelector = profile;
+            PropertyChangedEventManager.AddHandler(runner, UpdateProfileSelection, nameof(SolutionRunnerWindowControlViewModel.SelectedSequenceProfileOption));
+            profile.SelectionChanged += (_, args) =>
+            {
+                if (ReferenceEquals(args.Source, profile) && profile.SelectedItem is SolutionRunnerWindowControlViewModel.SequenceProfileOption requested
+                    && !ReferenceEquals(requested, runner.SelectedSequenceProfileOption))
+                    runner.SelectSequenceProfileAsync(requested.Name).Forget();
+            };
+            profile.SetBinding(IsEnabledProperty, new Binding(nameof(SolutionRunnerWindowControlViewModel.CanSelectSequenceProfile)));
+            AutomationProperties.SetName(profile, "Startup profile");
+
+            var deleteIcon = typeof(KnownMonikers).GetProperty("Trash")?.GetValue(null) is ImageMoniker trash ? trash : KnownMonikers.Remove;
+
             FrameworkElement[] controls =
             [
                 VisualStudioControls.CreateIconButton(KnownMonikers.Run, nameof(SolutionRunnerWindowControlViewModel.StartAllSelectedProjectsCommand), "Run startup sequence"),
                 VisualStudioControls.CreateIconButton(KnownMonikers.Stop, nameof(SolutionRunnerWindowControlViewModel.StopAllProjectsCommand), "Stop all running projects"),
-                VisualStudioControls.CreateIconButton(KnownMonikers.Cancel, nameof(SolutionRunnerWindowControlViewModel.CancelSequenceCommand), "Cancel startup sequence")
+                VisualStudioControls.CreateIconButton(KnownMonikers.Cancel, nameof(SolutionRunnerWindowControlViewModel.CancelSequenceCommand), "Cancel startup sequence"),
+                profile,
+                VisualStudioControls.CreateIconButton(KnownMonikers.Save, nameof(SolutionRunnerWindowControlViewModel.SaveSequenceCommand), "Save startup profile"),
+                VisualStudioControls.CreateIconButton(deleteIcon, nameof(SolutionRunnerWindowControlViewModel.DeleteSequenceProfileCommand), "Delete startup profile")
             ];
             for (int column = 0; column < controls.Length; column++)
             {
                 Grid.SetColumn(controls[column], column);
                 ActionsRow.Children.Add(controls[column]);
             }
+        }
+
+        private void UpdateProfileSelection(object sender, PropertyChangedEventArgs args)
+        {
+            if (sender is SolutionRunnerWindowControlViewModel runner)
+                profileSelector.SelectedItem = runner.SelectedSequenceProfileOption;
         }
 
         internal bool TryAttachFluentSearch(SolutionRunnerWindowControlViewModel runner)

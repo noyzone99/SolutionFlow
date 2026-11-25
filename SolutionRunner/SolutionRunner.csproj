@@ -50,6 +50,7 @@
     <Compile Include="ToolWindows\Models\StartupProject.cs" />
     <Compile Include="ToolWindows\Services\StartupProjectsManager.cs" />
     <Compile Include="ToolWindows\Services\ProjectProcesses.cs" />
+    <Compile Include="ToolWindows\Services\SequenceProfilesFile.cs" />
     <Compile Include="SolutionRunnerPackage.cs" />
     <Compile Include="source.extension.cs">
       <AutoGen>True</AutoGen>
@@ -67,6 +68,7 @@
     <Compile Include="ToolWindows\Views\ProjectItemControl.xaml.cs">
       <DependentUpon>ProjectItemControl.xaml</DependentUpon>
     </Compile>
+    <Compile Include="ToolWindows\Views\SequenceProfileDialogs.cs" />
     <Compile Include="ToolWindows\Views\VisualStudioControls.cs" />
     <Compile Include="ToolWindows\Views\SolutionRunnerWindowControl.xaml.cs">
       <DependentUpon>SolutionRunnerWindowControl.xaml</DependentUpon>
