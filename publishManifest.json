@@ -1,0 +1,14 @@
+{
+  "categories": ["coding"],
+  "identity": {
+    "internalName": "SolutionFlow"
+  },
+  "assetFiles": [
+    {
+      "pathOnDisk": "SolutionFlow/Resources/Icon.png",
+      "targetPath": "SolutionFlow/Resources/Icon.png"
+    }
+  ],
+  "overview": "README.md",
+  "publisher": "SolutionFlow"
+}
